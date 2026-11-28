@@ -24,8 +24,9 @@ public enum PanAxes
 public sealed class PanOptions
 {
     /// <summary>
-    /// The directions the recognizer responds to.  Movement along other axes does not start a pan and is
-    /// not reported.  With <see cref="PanAxes.None"/> the recognizer does not take part in arbitration,
+    /// The directions the recognizer responds to.  A single-axis recognizer starts only when movement in
+    /// that direction dominates as the contact crosses slop; ties favor vertical. Movement along other axes
+    /// is not reported. With <see cref="PanAxes.None"/> the recognizer does not take part in arbitration,
     /// so an ancestor recognizer can pan instead.
     /// </summary>
     public PanAxes Axes { get; set; } = PanAxes.Both;
@@ -106,9 +107,10 @@ public sealed class PanEventArgs : EventArgs
 /// release velocity.
 /// </summary>
 /// <remarks>
-/// The recognizer stays pending until the contact moves farther than the slop along an enabled axis, then
-/// accepts, which cancels competing recognizers (such as a click on a child) and captures the contact for
-/// its view.  A contact released before that rejects, so a click can still win.  Attach it with
+/// The recognizer stays pending until the contact moves farther than the slop, then accepts if the movement
+/// direction matches its enabled axes. A single-axis recognizer requires that axis to dominate; ties favor
+/// vertical. Acceptance cancels competing recognizers (such as a click on a child) and captures the contact
+/// for its view. A contact released before that rejects, so a click can still win. Attach it with
 /// <see cref="View.AddGestureRecognizer{T}"/>.
 /// </remarks>
 public sealed class PanRecognizer : IGestureRecognizer
@@ -248,18 +250,28 @@ public sealed class PanRecognizer : IGestureRecognizer
             _finished = true;
         }
 
-        // Starts the pan once the movement from the down point exceeds the slop along an enabled axis.
+        // Starts after slop and locks single-axis pans to the dominant direction.
         void TryStart(PointerEvent e, Point position)
         {
-            var displacement = MaskAxes(
-                new Point(position.X - _downPosition.X, position.Y - _downPosition.Y), _owner.Options.Axes);
+            var displacement = new Point(
+                position.X - _downPosition.X,
+                position.Y - _downPosition.Y);
             var slop = GetSlop(e.Contact.Device);
             if (displacement.X * displacement.X + displacement.Y * displacement.Y <= slop * slop)
                 return;
 
+            var axes = _owner.Options.Axes;
+            if ((axes == PanAxes.Horizontal && Math.Abs(displacement.X) <= Math.Abs(displacement.Y)) ||
+                (axes == PanAxes.Vertical && Math.Abs(displacement.Y) < Math.Abs(displacement.X)))
+            {
+                _finished = true;
+                _context.Reject();
+                return;
+            }
+
             // Accepting resolves the arena synchronously.  If another candidate already won, this session
             // was cancelled, so there is no pan to start.
-            Start(e.Contact, displacement);
+            Start(e.Contact, MaskAxes(displacement, axes));
         }
 
         // Accepts the gesture and reports the start of the pan.  The pan moves relative to this position.

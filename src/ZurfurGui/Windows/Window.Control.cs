@@ -37,9 +37,6 @@ public partial class Window : Controllable
         }
     }
 
-    Point _mousePosition;
-
-
     /// <summary>
     /// Initializes a window and registers its move, resize, and close interactions.
     /// </summary>
@@ -55,12 +52,16 @@ public partial class Window : Controllable
         });
 
         // Drag window events
-        var dragPan = _dragWindow.View.AddGestureRecognizer(new PanRecognizer(NewPanOptions()));
-        dragPan.PanStarted += PanStarted;
-        dragPan.PanMoved += _dragWindow_PanMoved;
+        var titleBarPan = _titleBar.View.AddGestureRecognizer(new PanRecognizer(
+            new PanOptions { MouseButtons = PointerButtons.Left | PointerButtons.Right, Flick = false, Slop = 0 }));
+        titleBarPan.PanMoved += _titleBar_PanMoved;
 
-        var resizePan = _resizeHandle.View.AddGestureRecognizer(new PanRecognizer(NewPanOptions()));
-        resizePan.PanStarted += PanStarted;
+        var contentPan = _windowContent.View.AddGestureRecognizer(
+            new PanRecognizer(new PanOptions { Flick = false }));
+        contentPan.PanMoved += _windowContent_PanMoved;
+
+        var resizePan = _resizeHandle.View.AddGestureRecognizer(new PanRecognizer(
+            new PanOptions { MouseButtons = PointerButtons.Left | PointerButtons.Right, Flick = false, Slop = 0 }));
         resizePan.PanMoved += _resizeHandle_PanMoved;
 
         _closeButton.View.AddGestureRecognizer(
@@ -83,36 +84,35 @@ public partial class Window : Controllable
         _windowContent.View.AddChild(control.View);
     }
 
-
-    // Pan options for window drag and resize: left mouse button, no flick, immediate start
-    static PanOptions NewPanOptions()
-    {
-        return new PanOptions { MouseButtons = PointerButtons.Left, Flick = false, Slop = 0 };
-    }
-
-    // Remember where the pan started, in parent coordinates
-    void PanStarted(object? s, PanEventArgs e)
-    {
-        _mousePosition = View.Parent?.toClient(e.Contact.DevicePosition) ?? new();
-    }
-
     // Move the window as the title bar is panned
-    void _dragWindow_PanMoved(object? s, PanEventArgs e)
+    void _titleBar_PanMoved(object? s, PanEventArgs e)
     {
-        var position = View.Parent?.toClient(e.Contact.DevicePosition) ?? new();
-        var diff = position - _mousePosition;
-        _mousePosition = position;
+        MoveWindow(ToParentVector(e.Delta));
+    }
 
-        // Update window position
-        View.SetProperty(Panel.Offset, View.GetProperty(Panel.Offset).Or(0) + diff);
+    // Move the window when the user pans its content.
+    void _windowContent_PanMoved(object? s, PanEventArgs e)
+    {
+        MoveWindow(ToParentVector(e.Delta));
+    }
+
+    // Converts a recognizer displacement from device pixels to the window parent's layout units.
+    Vector ToParentVector(Point displacement)
+    {
+        var scale = View.Parent?.Scale ?? 1;
+        return new Vector(displacement.X / scale, displacement.Y / scale);
+    }
+
+    // Applies a drag or flick displacement in the window parent's coordinate space.
+    void MoveWindow(Vector displacement)
+    {
+        View.SetProperty(Panel.Offset, View.GetProperty(Panel.Offset).Or(0) + displacement);
     }
 
     // Resize the window as the handle is panned
     void _resizeHandle_PanMoved(object? s, PanEventArgs e)
     {
-        var position = View.Parent?.toClient(e.Contact.DevicePosition) ?? new();
-        var diff = position - _mousePosition;
-        _mousePosition = position;
+        var diff = ToParentVector(e.Delta);
 
         // Update window offset
         var size = View.GetProperty(Panel.SizeRequest).Or(View.Size) + diff;
@@ -149,7 +149,7 @@ public partial class Window : Controllable
     /// </summary>
     public void SetTitle(string title)
     {
-        _title.DataContext.Text = new TextLines([title]);
+        _titleText.DataContext.Text = new TextLines([title]);
     }
 
 }

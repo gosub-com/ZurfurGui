@@ -127,9 +127,12 @@ pan.PanMoved += (s, e) => content.Offset += e.Delta;       // Device pixels
 pan.PanEnded += (s, e) => StartMyFlick(e.Velocity);        // Zero unless a touch/pen flicked
 ```
 
-The session stays pending until the contact moves farther than the slop from the down point along an
-enabled axis, then accepts, which cancels competing candidates (such as a child's click) and captures the
-contact. A release before that rejects, so a click can still win.
+The session stays pending until movement from the down point exceeds the slop distance. With `Axes` set to
+`Horizontal` or `Vertical`, it accepts only when movement along that axis dominates; an exact tie favors
+vertical. If movement favors the other axis, the recognizer rejects so another candidate, such as an
+ancestor pan, can accept. With `Axes` set to `Both`, either direction can start the pan. Acceptance cancels
+competing candidates (such as a child's click) and captures the contact. A release before slop is crossed
+rejects, so a click can still win.
 
 - `PanStarted` reports `SlopDelta`, the movement from the down point to where the pan started. Later
   movement arrives in `PanMoved` as `Delta`, relative to the pan start. Distances are device pixels

@@ -10,7 +10,7 @@
     $data: {
         title: {
             type: "TextLines",
-            bind: "data:_title.text",
+            bind: "data:_titleText.text",
             default: "new TextLines(\"(not set)\")"
         }
     },
@@ -20,7 +20,6 @@
             $content: [
                 {
                     $name: "_windowTitle",
-                    $padding: "${spacing.vertical.small | spacing.horizontal.medium}",
                     $backgroundColor: "${color.window.title.background}",
                     $borderRadius: "${radius.corner.large.inside}",
                     $layout: "Dock",
@@ -30,6 +29,8 @@
                         {
                             $controller: "TextView",
                             $name: "_menuButton",
+                            $align: "horizontal:center,vertical:center",
+                            $padding: "${spacing.left.medium | spacing.right.small}",
                             dock.align: "left",
                             text: "≡",
                             TextView.font: "${font.size.window.title}",
@@ -38,30 +39,33 @@
                         {
                             $name: "_closeButton",
                             $controller: "TextView",
+                            $align: "horizontal:center,vertical:center",
+                            $padding: "${spacing.right.medium | spacing.left.small}",
                             dock.align: "right",
                             text: "X",
                             TextView.font: "${font.size.window.title}",
                             TextView.color: "${color.window.close | color.window.title.foreground}"
                         },
                         {
-                            $controller: "Panel",
-                            $name: "_dragWindow",
+                            $name: "_titleBar",
+                            $padding: "${spacing.vertical.small}",
                             $hitTest: "Always",
+                            $align: "horizontal:stretch,vertical:stretch",
                             $content: [
                                 {
                                     $controller: "TextView",
-                                    $name: "_title",
+                                    $name: "_titleText",
                                     $align: "horizontal:center,vertical:center",
-                                    text: "(not set)",
                                     TextView.color: "${color.window.menu | color.window.title.foreground}",
                                     TextView.font: "${font.size.window.title}"
                                 }
-                            ],
+                            ]
                         }
                     ]
                 },
                 {
                     $name: "_windowContent",
+                    $hitTest: "Always",
                     $clip: true,
                     $margin: "${spacing.window | spacing.medium}"
                 }
