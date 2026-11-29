@@ -18,7 +18,7 @@ namespace ZurfurGui.Controls.TreeView;
 /// changes, and it writes the same flags when the user clicks.  Views exist only for the visible
 /// nodes.  Each node is a header row above a stack holding its child nodes while expanded.
 /// </summary>
-public sealed partial class TreeView<Item> : Controllable, Layoutable
+public sealed partial class TreeView<Item> : Controllable, Layoutable, Renderable
     where Item : ITreeNode<Item>
 {
     // Hook and view state for one node, or for the root (whose Parent is null and Depth is -1).
@@ -27,6 +27,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
         public Item Node = default!;
         public NodeState? Parent;
         public int Depth;
+        public bool IsFirst = true;
         public bool IsLast = true;
         public ObservableCollection<Item> Collection = null!;
         public List<NodeState> Children = new();
@@ -54,9 +55,8 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     // Set when the selected set changes, until SelectionChanged is raised for it
     bool _selectionDirty;
 
-    // The drawing style shared by every gutter.  It is read from the styled properties of the tree
-    // (see RefreshGutterStyle) and replaced only when a value changes.
-    TreeGutterStyle _gutterStyle = new(16, true, true, 1, TreeExpanderStyle.Box);
+    // The drawing style shared by the line overlay and every gutter.
+    TreeGutterStyle _gutterStyle = new(16, true, true, default, 1, TreeExpanderStyle.Box);
 
     /// <summary>
     /// Raised when the set of selected nodes changes: by user input, when app code changes a flag,
@@ -109,6 +109,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     {
         InitializeControl();
         View.Layout = this;
+        _lineOverlay.View.Render = this;
         DataContext.PropertyChanged += OnDataContextChanged;
     }
 
@@ -169,6 +170,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     void DetachData()
     {
         _rows.View.ClearChildren();
+        _lineOverlay.View.InvalidateRender();
         if (_root != null)
         {
             _root.Collection.CollectionChanged -= _root.CollectionHandler;
@@ -193,6 +195,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
             HookState(child);
         }
         SetIsLast(parent);
+        SetIsFirst(parent);
     }
 
     // Creates the state for a node.
@@ -239,6 +242,13 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     {
         for (int i = 0; i < state.Children.Count; i++)
             state.Children[i].IsLast = i == state.Children.Count - 1;
+    }
+
+    // Updates the IsFirst flag of every child of the state.
+    static void SetIsFirst(NodeState state)
+    {
+        for (int i = 0; i < state.Children.Count; i++)
+            state.Children[i].IsFirst = i == 0;
     }
 
     // Handles a flag change on a node.
@@ -316,6 +326,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
             UnhookState(removed);
         parent.Children = newStates;
         SetIsLast(parent);
+        SetIsFirst(parent);
         foreach (var child in added)
             HookState(child);
 
@@ -360,6 +371,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
             stack.View.AddChild(child.View!.View);
         }
         RefreshGutters(parent);
+        _lineOverlay.View.InvalidateRender();
     }
 
     // Creates the views of a node, and of its children if it is expanded.
@@ -594,13 +606,12 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     {
         if (state.View == null)
             return;
-        var isLast = new bool[state.Depth + 1];
-        var s = state;
-        for (int i = state.Depth; i >= 0 && s != null; i--, s = s.Parent)
-            isLast[i] = s.IsLast;
-
         state.View.header.gutter.SetState(
-            isLast, state.Node.Children.Count > 0, state.Node.IsExpanded, _gutterStyle);
+            state.Depth,
+            state.Node.Children.Count > 0,
+            state.Node.IsExpanded,
+            _gutterStyle);
+        _lineOverlay.View.InvalidateRender();
     }
 
     // Reads the current drawing style from the styled properties of the tree.
@@ -608,7 +619,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     {
         var style = Properties;
         return new TreeGutterStyle(style.IndentWidth, style.ShowLines, style.ShowExpander,
-            style.LineWidth, style.ExpanderStyle);
+            style.LineColor, style.LineWidth, style.ExpanderStyle);
     }
 
     // Passes a changed drawing style on to every gutter.  Does nothing if the style is the same.
@@ -618,23 +629,120 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
         if (style == _gutterStyle)
             return;
         _gutterStyle = style;
+        _lineOverlay.View.InvalidateRender();
         if (_root != null)
             RefreshGutters(_root);
+    }
+
+    // Draws visible node connectors into the scroll-content overlay, clipped to its visible area.
+    RenderResult Renderable.Render(View view, RenderContext context, Rect clientClip)
+    {
+        if (_root == null || !_gutterStyle.ShowLines || _gutterStyle.LineColor.A == 0)
+            return RenderResult.Discard;
+
+        var clip = clientClip.Intersect(view.ContentRect);
+        if (clip.IsEmpty)
+            return RenderResult.RenderedClip;
+
+        var brush = new Brush(_gutterStyle.LineColor);
+        foreach (var state in Walk(_root, true))
+            DrawNodeLines(view, context, brush, state, clip);
+
+        return RenderResult.RenderedClip;
+    }
+
+    // Returns false so the transparent line overlay never intercepts input.
+    bool Renderable.IsHit(View view, HitTestContext context) => false;
+
+    // Draws the ancestor, sibling, and child connectors for one visible node.
+    void DrawNodeLines(
+        View overlay,
+        RenderContext context,
+        Brush brush,
+        NodeState state,
+        Rect clip)
+    {
+        if (state.View == null)
+            return;
+
+        var row = overlay.toClient(state.View.header.View.OriginRect);
+        var indent = _gutterStyle.IndentWidth;
+        var lineWidth = _gutterStyle.LineWidth;
+        var depth = state.Depth;
+        var centerX = row.X + depth * indent + indent / 2;
+        var midY = row.Y + row.Height / 2;
+        var showExpander = _gutterStyle.ShowExpander && state.Node.Children.Count > 0;
+        var half = showExpander ? TreeGutter.ExpanderSize / 2 : 0;
+
+        var ancestor = state.Parent;
+        for (int level = depth - 1; level >= 0 && ancestor != null;
+            level--, ancestor = ancestor.Parent)
+        {
+            if (!ancestor.IsLast)
+                DrawVertical(context, brush, row.X + level * indent + indent / 2,
+                    row.Y, row.Bottom, lineWidth, clip);
+        }
+
+        if (depth != 0 || !state.IsFirst)
+            DrawVertical(context, brush, centerX, row.Y, midY - half, lineWidth, clip);
+        if (!state.IsLast)
+            DrawVertical(context, brush, centerX, midY + half, row.Bottom, lineWidth, clip);
+
+        var firstChild = state.Node.IsExpanded ? state.Children.FirstOrDefault() : null;
+        if (firstChild?.View != null)
+        {
+            var childRow = overlay.toClient(firstChild.View.header.View.OriginRect);
+            var childX = childRow.X + firstChild.Depth * indent + indent / 2;
+            DrawHorizontal(context, brush, centerX + half, childX, midY, lineWidth, clip);
+            DrawVertical(context, brush, childX, midY, childRow.Y, lineWidth, clip);
+        }
+        else
+            DrawHorizontal(context, brush, centerX + half, row.X + (depth + 1) * indent,
+                midY, lineWidth, clip);
+    }
+
+    // Draws only the visible portion of a vertical connector.
+    static void DrawVertical(
+        RenderContext context,
+        Brush brush,
+        double x,
+        double y1,
+        double y2,
+        double width,
+        Rect clip)
+    {
+        if (y2 <= y1)
+            return;
+        var visible = new Rect(x - width / 2, y1, width, y2 - y1).Intersect(clip);
+        if (!visible.IsEmpty)
+            context.FillRect(brush, visible.X, visible.Y, visible.Width, visible.Height);
+    }
+
+    // Draws only the visible portion of a horizontal connector.
+    static void DrawHorizontal(
+        RenderContext context,
+        Brush brush,
+        double x1,
+        double x2,
+        double y,
+        double width,
+        Rect clip)
+    {
+        if (x2 <= x1)
+            return;
+        var visible = new Rect(x1, y - width / 2, x2 - x1, width).Intersect(clip);
+        if (!visible.IsEmpty)
+            context.FillRect(brush, visible.X, visible.Y, visible.Width, visible.Height);
     }
 
     // Measures the tree like a plain panel, but first checks whether the drawing style changed.
     // (The layout type name comes from the generated TypeName.)
     //
-    // This is a workaround for how style changes are detected.  The drawing settings (lines,
-    // expander, indent width) are styled properties of the tree, but the gutters that draw them are
-    // deep in the view tree.  When a theme or style changes, the style system refreshes its cached
-    // values and flags only the view that owns the property, which is this tree, and never calls
-    // any code.  The gutters hold a shared copy of the style, so nothing would redraw or resize
-    // them.  The properties have the measure flag, so a change flags this view and brings us here
-    // before the children are measured.  Passing the new style to the gutters flags them for
-    // redraw and gives them their new width, and they are then measured in this same frame.
-    // The alternative is for each gutter to own every styled property, which would stop the tree
-    // from applying a local setting such as expanderStyle to all of its gutters.
+    // The drawing settings belong to the tree, while the overlay and gutters are deeper in the
+    // view tree.  The style system flags only the view that owns a changed property and calls no
+    // code, so measure refreshes their shared style before they render.  This also resizes gutters
+    // when the indent width changes.  Giving each gutter its own style would prevent a local tree
+    // setting such as expanderStyle from applying consistently.
     Size Layoutable.MeasureView(View view, MeasureContext measure, Size available)
     {
         RefreshGutterStyle();
@@ -645,6 +753,7 @@ public sealed partial class TreeView<Item> : Controllable, Layoutable
     void Layoutable.ArrangeViews(View view, MeasureContext measure)
     {
         view.ArrangePanel(measure);
+        _lineOverlay.View.InvalidateRender();
     }
 
     // Every hooked node in tree order.

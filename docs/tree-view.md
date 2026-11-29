@@ -7,8 +7,9 @@ content), can have child nodes, and can be expanded, collapsed, and selected. Th
 chosen by the concrete node data type, for example `TreeView<TreeNodeText>`.
 
 The tree draws the connecting lines and the expander (a box with `+` and `-`, or a chevron) itself.
-Selection and expansion are plain flags in the node data, so the app can read and change them
-without calling the tree.
+The lines use one overlay in the scrollable content; expanders remain in each node gutter. Selection
+and expansion are plain flags in the node data, so the app can read and change them without calling
+the tree.
 
 The files are in `src/ZurfurGui/Controls/TreeView`, in the `ZurfurGui.Controls.TreeView` namespace.
 The test form is `FormTestTreeView` in the test app.
@@ -20,7 +21,7 @@ The test form is `FormTestTreeView` in the test app.
 | `TreeNodeText.zui` | The built-in node: an optional icon and text. |
 | `TreeNodeView.zui` | Internal. One node: a header row above a stack of child nodes. |
 | `TreeNodeRow.zui` | Internal. The header, which draws the hover and selected background. |
-| `TreeGutter.zui`, `TreeGutter.Control.cs` | Internal. Draws the lines and the expander. |
+| `TreeGutter.zui`, `TreeGutter.Control.cs` | Internal. Draws the expander. |
 
 ## Using the tree
 
@@ -146,10 +147,11 @@ change is that the `where` constraint in `$controller` may be a generic type.
 ### Views follow the data
 
 Each node is a `TreeNodeView`: a `TreeNodeRow` header above a child stack. The header holds a
-`TreeGutter` (lines and expander) followed by the node content, which is created by
-`Loader.CreateDataController` from the concrete data type. The child stack is filled only while the
-node is expanded. Expanding creates the child views, and collapsing destroys them, so a large
-collapsed branch costs no views.
+`TreeGutter` expander followed by the node content, which is created by `Loader.CreateDataController`
+from the concrete data type. A line overlay in the scroll content draws all connectors using the
+visible node bounds and scroll viewer clip. The child stack is filled only while the node is expanded.
+Expanding creates the child views, and collapsing destroys them, so a large collapsed branch costs
+no views.
 
 The tree keeps a small private state object per node: the node, its depth, whether it is the last
 child, its list of child states, its view (if any), and its event handlers. This is the "hook".
@@ -229,24 +231,26 @@ alternative mode.
 
 ### Drawing
 
-The tree draws the lines and the expander itself instead of using external controls, because only
-the tree knows the depth and sibling information they need. Each gutter is told its depth and an
-`isLast` flag for the node and each ancestor. It draws a vertical pass-through line for each ancestor
-that has later siblings, and for its own level a line that stops halfway on the last child, plus a
-horizontal stub to the content. Rows touch with no gaps, so the vertical lines join across the
-nested rows. The tree's columns take their spacing from the theme variable `treeview.row-spacing`
-(default 0), and the node controls provide the vertical breathing room with their own padding,
-as `TreeNodeText` does. A custom node control should do the same. If a theme sets the variable
-above 0, the lines no longer join. The gutter is not hit-testable, so clicks go to the row, and the tree asks the gutter
-whether the click was over the expander.
+The tree draws connectors in a single overlay sibling of `_rows` inside the scrollable content.
+The overlay traverses visible nodes and uses their arranged header bounds to draw ancestor lines,
+sibling connectors, and the expanded-parent corner down to the first child. The first root has no
+line above it; child nodes retain their upper connector. Each segment is clipped to the overlay's
+visible client clip and content bounds before it is submitted, so offscreen segments produce no draw
+commands. The scroll viewer's clipped viewport supplies that visible region. The overlay is
+hit-test-disabled, leaving pointer input to the rows.
 
-The tree reads the style settings (`showLines`, `showExpander`, `indentWidth`, `lineWidth`, and
-`expanderStyle`) from its own styled properties and gives every gutter one shared, immutable style
-object. The gutters do not look up styles themselves, so a setting made on one tree applies to all
-of that tree's gutters. The style system flags only the view that owns a changed style, which is
-the tree and not its gutters, so the tree implements `Layoutable` and checks for a style change at
-the start of its measure. If the style changed, it gives the gutters the new style, and they
-redraw and resize in the same frame. The style properties use the measure flag for this reason.
+The overlay draws every visible node on each render, so the cost of a redraw grows with the number
+of expanded nodes, not just the nodes on screen. Rows are expected to touch. The tree's columns take
+their spacing from the theme variable `treeview.row-spacing` (default 0), and the node controls
+provide the vertical breathing room with their own padding, as `TreeNodeText` does. A custom node
+control should do the same. The vertical lines are drawn per row, except for the corner down to the
+first child, so if a theme sets the variable above 0 the vertical lines no longer join between rows.
+
+Each `TreeGutter` draws only its expander and reports expander hits to the tree. The tree reads the
+style settings (`showLines`, `showExpander`, `indentWidth`, `lineColor`, `lineWidth`, and
+`expanderStyle`) from its own styled properties and shares one immutable style with the overlay and
+gutters. The style system flags only the view that owns changed styles, so the tree checks for style
+changes at the start of measure and refreshes the overlay and gutters before rendering and layout.
 
 ### Limits
 

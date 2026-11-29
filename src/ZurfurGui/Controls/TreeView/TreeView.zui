@@ -10,6 +10,7 @@
     TreeView.showLines: "${treeview.show-lines}",
     TreeView.showExpander: "${treeview.show-expander}",
     TreeView.indentWidth: "${treeview.indent-width}",
+    TreeView.lineColor: "${color.treeview.line}",
     TreeView.lineWidth: "${treeview.line-width}",
     TreeView.expanderStyle: "${treeview.expander-style}",
     $data: {
@@ -24,9 +25,7 @@
             bind: "data",
             default: "SelectionMode.Single"
         },
-        // The styled settings below are the tree's drawing style.  The tree reads them and passes
-        // them to the gutters (see TreeView.Control.cs).  They use the measure flag because the
-        // indent width changes the size of every gutter.
+        // Measure invalidation lets the tree refresh shared overlay and gutter state before layout.
         // Draw the lines connecting the nodes
         showLines: {
             type: "bool",
@@ -42,6 +41,13 @@
         // Width of each depth level
         indentWidth: {
             type: "double",
+            bind: "styled",
+            flags: "measure"
+        },
+        // Color of the connecting lines and expanders.  It uses the measure flag like the other
+        // drawing settings, so the tree notices the change and refreshes the overlay and gutters.
+        lineColor: {
+            type: "Color",
             bind: "styled",
             flags: "measure"
         },
@@ -69,6 +75,12 @@
                     $controller: "Panel",
                     $layout: "Column",
                     cell.spacing: "${treeview.row-spacing}"
+                },
+                {
+                    $name: "_lineOverlay",
+                    $controller: "Panel",
+                    $align: "horizontal:stretch,vertical:stretch",
+                    $hitTest: "Disabled"
                 }
             ]
         }
