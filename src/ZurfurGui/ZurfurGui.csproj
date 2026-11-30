@@ -15,6 +15,7 @@
         <AdditionalFiles Include="**\*.zui" />
         <AdditionalFiles Include="**\*.zth" />
         <InternalsVisibleTo Include="ZurfurGui.WinForms" />
+        <InternalsVisibleTo Include="ZurfurGui.Windows" />
         <InternalsVisibleTo Include="ZurfurGui.Browser" />
     </ItemGroup>
 

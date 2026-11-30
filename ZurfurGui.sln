@@ -19,7 +19,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "samples", "samples", "{B222
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "TestApp", "TestApp", "{C3333333-3333-3333-3333-333333333333}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TestApp.Windows", "samples\TestApp\TestApp.Windows\TestApp.Windows.csproj", "{4EA975F4-9B30-41D8-8870-9A8F70B18D26}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TestApp.WinForms", "samples\TestApp\TestApp.WinForms\TestApp.WinForms.csproj", "{4EA975F4-9B30-41D8-8870-9A8F70B18D26}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TestApp.Browser", "samples\TestApp\TestApp.Browser\TestApp.Browser.csproj", "{DDAFF2A4-6107-42BE-9F5A-A422B84B6855}"
 EndProject
@@ -60,6 +60,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".github", ".github", "{1953
 		.github\copilot-instructions.md = .github\copilot-instructions.md
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TestApp.Windows", "samples\TestApp\TestApp.Windows\TestApp.Windows.csproj", "{22CB896A-4ADA-7548-7A5A-6C5EF2DFD805}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ZurfurGui.Windows", "src\ZurfurGui.Windows\ZurfurGui.Windows.csproj", "{FF977883-D254-4B7F-C431-D2C7A71FB85A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -94,6 +98,14 @@ Global
 		{99A89CF5-A3CE-4306-5EBD-EDA2FD70743A}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{99A89CF5-A3CE-4306-5EBD-EDA2FD70743A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{99A89CF5-A3CE-4306-5EBD-EDA2FD70743A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{22CB896A-4ADA-7548-7A5A-6C5EF2DFD805}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{22CB896A-4ADA-7548-7A5A-6C5EF2DFD805}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{22CB896A-4ADA-7548-7A5A-6C5EF2DFD805}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{22CB896A-4ADA-7548-7A5A-6C5EF2DFD805}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FF977883-D254-4B7F-C431-D2C7A71FB85A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FF977883-D254-4B7F-C431-D2C7A71FB85A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FF977883-D254-4B7F-C431-D2C7A71FB85A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FF977883-D254-4B7F-C431-D2C7A71FB85A}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -108,6 +120,8 @@ Global
 		{DDAFF2A4-6107-42BE-9F5A-A422B84B6855} = {C3333333-3333-3333-3333-333333333333}
 		{99A89CF5-A3CE-4306-5EBD-EDA2FD70743A} = {C3333333-3333-3333-3333-333333333333}
 		{1953B885-4C35-463A-8EB7-248AB2F519ED} = {364462A5-2DD0-4477-BB03-D6466DBAC47F}
+		{22CB896A-4ADA-7548-7A5A-6C5EF2DFD805} = {C3333333-3333-3333-3333-333333333333}
+		{FF977883-D254-4B7F-C431-D2C7A71FB85A} = {A1111111-1111-1111-1111-111111111111}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {EE03DE1F-DD7E-42B7-A2AC-32975A8A15D2}

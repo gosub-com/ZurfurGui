@@ -1,12 +1,11 @@
-
-using ZurfurGui.WinForms;
+using ZurfurGui.Windows;
 
 namespace TestApp.Windows;
 
 internal static class Program
 {
     /// <summary>
-    ///  The main entry point for the application.
+    /// The main entry point for the application.
     /// </summary>
     [STAThread]
     static void Main()

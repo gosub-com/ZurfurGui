@@ -235,15 +235,18 @@ internal class WinCanvas : OsCanvas
                 Device = device,
                 Timestamp = info.Time,
                 ContactId = (int)pointerId,
-                Buttons = MapPointerButtons(info.Flags),
-                ChangedButton = PointerButtons.None,
+                Buttons = MapPointerButtons(info.Flags, device),
+                ChangedButton = GetChangedButton(message, device),
                 Modifiers = MapModifiers(Control.ModifierKeys)
             };
             return true;
         }
 
-        static PointerButtons MapPointerButtons(uint flags)
+        static PointerButtons MapPointerButtons(uint flags, PointerDeviceKind device)
         {
+            if (device == PointerDeviceKind.Touch)
+                return (flags & 0x4) != 0 ? PointerButtons.Left : PointerButtons.None;
+
             var buttons = PointerButtons.None;
             if ((flags & 0x10) != 0) buttons |= PointerButtons.Left;
             if ((flags & 0x20) != 0) buttons |= PointerButtons.Right;
@@ -252,6 +255,11 @@ internal class WinCanvas : OsCanvas
             if ((flags & 0x100) != 0) buttons |= PointerButtons.Forward;
             return buttons;
         }
+
+        static PointerButtons GetChangedButton(int message, PointerDeviceKind device) =>
+            device == PointerDeviceKind.Touch && message is WM_POINTERDOWN or WM_POINTERUP
+                ? PointerButtons.Left
+                : PointerButtons.None;
 
         [DllImport("user32.dll")]
         static extern bool GetPointerType(uint pointerId, out uint pointerType);
@@ -270,6 +278,8 @@ internal class WinCanvas : OsCanvas
             public IntPtr Target;
             public NativePoint Location;
             public NativePoint HimetricLocation;
+            public NativePoint RawLocation;
+            public NativePoint RawHimetricLocation;
             public uint Time;
             public uint HistoryCount;
             public uint InputData;

@@ -81,9 +81,10 @@ view's `$data` section.
 
 ### Platform boundary and visibility
 
-Hosts are the platform projects: `ZurfurGui.WinForms` and `ZurfurGui.Browser`. Each is referenced
-only by the platform stub of an application (for example `TestApp.Windows` and `TestApp.Browser`),
-never by the shared application project (`TestApp`).
+Hosts are the platform projects: `ZurfurGui.WinForms`, `ZurfurGui.Windows`, and
+`ZurfurGui.Browser`. Each is referenced only by the platform stub of an application (for example
+`TestApp.WinForms`, `TestApp.Windows`, and `TestApp.Browser`), never by the shared application
+project (`TestApp`).
 
 These types are `internal` to `ZurfurGui` and are not part of the public API:
 
@@ -103,15 +104,18 @@ Everything a control or application uses stays public: `View`, `Controllable`, `
 `MeasureContext` (its members), `RenderContext`, the pointer, wheel, and gesture types, and the
 base types such as `Point`, `Size`, `Rect`, and `Color`.
 
-`ZurfurGui.csproj` declares `InternalsVisibleTo` for `ZurfurGui.WinForms` and
-`ZurfurGui.Browser`. Those two assemblies can use the internal types. No other assembly can. The
-host classes that implement the `Os*` interfaces (for example `WinCanvas` and `BrowserCanvas`) must
-be `internal`, because a public type cannot implement an internal interface. A public member must
-never expose an internal type; the compiler enforces this (CS0051 and related errors), so the build
-catches any leak.
+`ZurfurGui.csproj` declares `InternalsVisibleTo` for `ZurfurGui.WinForms`,
+`ZurfurGui.Windows`, and `ZurfurGui.Browser`. Those assemblies can use the internal types. No
+other assembly can. The host classes that implement the `Os*` interfaces (for example `WinCanvas`,
+`SkiaCanvas`, and `BrowserCanvas`) must be `internal`, because a public type cannot implement an
+internal interface. A public member must never expose an internal type; the compiler enforces this
+(CS0051 and related errors), so the build catches any leak.
 
 Hosts start the library by creating a `Renderer` and calling `RenderFrame` from the platform's frame
-timer. See `ZurfurGui.WinForms/FormZurfurGui.cs` and `ZurfurGui.Browser/BrowserStart.cs`.
+scheduler. The WinForms hosts use a 15 ms timer; the Skia host invalidates `SKGLControl` from that
+timer and renders in its paint callback. The browser host uses `requestAnimationFrame`. See
+`ZurfurGui.WinForms/FormZurfurGui.cs`, `ZurfurGui.Windows/FormZurfurGui.cs`, and
+`ZurfurGui.Browser/BrowserStart.cs`.
 
 ### Generated-code contract
 
@@ -181,7 +185,8 @@ Paths are relative to `src/`. For the generator source files, see the source map
 - `ZurfurGui/Controls/*.zui`: view/control definitions and `$data` declarations.
 - `ZurfurGui/ZurfurMain.cs`: the library's own `MainApp()` that calls the generated
   `InitializeControls()`.
-- `ZurfurGui.WinForms/WinStart.cs` and `ZurfurGui.Browser/BrowserStart.cs`: platform entry points.
+- `ZurfurGui.WinForms/WinStart.cs`, `ZurfurGui.Windows/WinStart.cs`, and
+  `ZurfurGui.Browser/BrowserStart.cs`: platform entry points.
 - `docs/combo-box.md`: how the ComboBox control works, how to use it, and how to create custom item
   renderers.
 - `docs/list-box.md`: how the ListBox control works, how to use it, and how to create custom items.
