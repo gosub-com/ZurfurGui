@@ -37,7 +37,7 @@ items.
 ### Generated file location
 
 Generated files are placed under the build-generated source directory (for example,
-`obj/Debug/net10.0/generated/ZurfurGuiGen/ZurfurGuiGen.GenerateZui/`) and must not be edited by hand.
+`obj/Debug/net11.0/generated/ZurfurGuiGen/ZurfurGuiGen.GenerateZui/`) and must not be edited by hand.
 
 ### Naming and detection rules
 

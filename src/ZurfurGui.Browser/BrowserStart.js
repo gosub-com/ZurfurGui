@@ -120,62 +120,55 @@ globalThis.ZurfurGui.present = (function() {
 
 
     return function(context, buffer, length) {
+
         const marshaledStrings = globalThis.ZurfurGui.marshaledStrings;
-
-        // Locals pinned to prevent garbage collection allocation churn
-        let command = 0, paramCount = 0, commandHeader = 0.0, text = "", i = 0;
-        let x = 0.0, y = 0.0, width = 0.0, height = 0.0, radius = 0.0;
-        let newFillStyle = null, newStrokeStyle = null, newLineWidth = null, newFontName = null, newFontSize = null;
-
         let pc = 0; // Program counter
-        let pi = 0; // Parameter index
-
 
         while (pc < length) {
 
             // Get command
-            commandHeader = buffer[pc];
-            command = (commandHeader / 0x100000000) | 0; // Shift right 32 bits
-            paramCount = commandHeader & 0xFFFFFFFF;
+            const commandHeader = buffer[pc];
+            const command = (commandHeader / 0x100000000) | 0; // Shift right 32 bits
+            const paramCount = commandHeader & 0xFFFFFFFF;
 
-            // Get pi and advance pc
-            pi = (pc + 1) | 0;
-            pc += (paramCount + 1) | 0;
             switch (command) {
-                case 3: // SetStrokeColorWidth
-                    newStrokeStyle = marshaledStrings[buffer[pi] | 0];
+                case 3: { // SetStrokeColorWidth
+                    const newStrokeStyle = marshaledStrings[buffer[pc + 1] | 0];
                     if (newStrokeStyle !== lastStrokeStyle) {
                         context.strokeStyle = newStrokeStyle;
                         lastStrokeStyle = newStrokeStyle;
                     }
-                    newLineWidth = buffer[pi + 1];
+                    const newLineWidth = buffer[pc + 2];
                     if (newLineWidth !== lastLineWidth) {
                         context.lineWidth = newLineWidth;
                         lastLineWidth = newLineWidth;
                     }
                     break;
-                case 4: // SetFillColor
-                    newFillStyle = marshaledStrings[buffer[pi] | 0];
+                }
+                case 4: { // SetFillColor
+                    const newFillStyle = marshaledStrings[buffer[pc + 1] | 0];
                     if (newFillStyle !== lastFillStyle) {
                         context.fillStyle = newFillStyle;
                         lastFillStyle = newFillStyle;
                     }
                     break;
-                case 5: // SetFontNameSize
-                    newFontName = marshaledStrings[buffer[pi] | 0];
-                    newFontSize = buffer[pi + 1];
+                }
+                case 5: { // SetFontNameSize
+                    const newFontName = marshaledStrings[buffer[pc + 1] | 0];
+                    const newFontSize = buffer[pc + 2];
                     if (newFontName !== lastFontName || newFontSize !== lastFontSize) {
                         context.font = newFontSize + "px " + newFontName;
                         lastFontName = newFontName;
                         lastFontSize = newFontSize;
                     }
                     break;
-                case 6: // FillRect
-                    x = buffer[pi];
-                    y = buffer[pi + 1];
-                    width = buffer[pi + 2];
-                    height = buffer[pi + 3];
-                    radius = buffer[pi + 4];
+                }
+                case 6: { // FillRect
+                    const x = buffer[pc + 1];
+                    const y = buffer[pc + 2];
+                    const width = buffer[pc + 3];
+                    const height = buffer[pc + 4];
+                    const radius = buffer[pc + 5];
                     if (radius > 0) {
                         context.beginPath();
                         context.roundRect(x, y, width, height, radius);
@@ -184,12 +177,13 @@ globalThis.ZurfurGui.present = (function() {
                         context.fillRect(x, y, width, height);
                     }
                     break;
-                case 7: // StrokeRect
-                    x = buffer[pi];
-                    y = buffer[pi + 1];
-                    width = buffer[pi + 2];
-                    height = buffer[pi + 3];
-                    radius = buffer[pi + 4];
+                }
+                case 7: { // StrokeRect
+                    const x = buffer[pc + 1];
+                    const y = buffer[pc + 2];
+                    const width = buffer[pc + 3];
+                    const height = buffer[pc + 4];
+                    const radius = buffer[pc + 5];
                     if (radius > 0) {
                         context.beginPath();
                         context.roundRect(x, y, width, height, radius);
@@ -198,44 +192,49 @@ globalThis.ZurfurGui.present = (function() {
                         context.strokeRect(x, y, width, height);
                     }
                     break;
-                case 8: // FillText
-                    text = marshaledStrings[buffer[pi] | 0];
-                    x = buffer[pi + 1];
-                    y = buffer[pi + 2];
+                }
+                case 8: { // FillText
+                    const text = marshaledStrings[buffer[pc + 1] | 0];
+                    const x = buffer[pc + 2];
+                    const y = buffer[pc + 3];
                     context.fillText(text, x, y);
                     break;
-                case 9: // StrokePolyLine
+                }
+                case 9: { // StrokePolyLine
                     if (paramCount < 4)
                         break;
                     context.beginPath();
-                    context.moveTo(buffer[pi+0], buffer[pi + 1]);
-                    for (i = 2; i < paramCount; i = (i + 2) | 0) {
-                        context.lineTo(buffer[pi + i], buffer[pi + i + 1]);
+                    context.moveTo(buffer[pc + 1], buffer[pc + 2]);
+                    for (let i = 3; i < paramCount; i = (i + 2) | 0) {
+                        context.lineTo(buffer[pc + i], buffer[pc + i + 1]);
                     }
                     context.stroke();
                     break;
-                case 10: // FillPolygon
+                }
+                case 10: { // FillPolygon
                     if (paramCount < 6)
                         break;
                     context.beginPath();
-                    context.moveTo(buffer[pi+0], buffer[pi + 1]);
-                    for (i = 2; i < paramCount; i = (i + 2) | 0) {
-                        context.lineTo(buffer[pi + i], buffer[pi + i + 1]);
+                    context.moveTo(buffer[pc + 1], buffer[pc + 2]);
+                    for (let i = 3; i < paramCount; i = (i + 2) | 0) {
+                        context.lineTo(buffer[pc + i], buffer[pc + i + 1]);
                     }
                     context.closePath();
                     context.fill();
                     break;
-                case 11: // PushClip
-                    x = buffer[pi];
-                    y = buffer[pi + 1];
-                    width = buffer[pi + 2];
-                    height = buffer[pi + 3];
+                }
+                case 11: { // PushClip
+                    const x = buffer[pc + 1];
+                    const y = buffer[pc + 2];
+                    const width = buffer[pc + 3];
+                    const height = buffer[pc + 4];
                     context.save();
                     context.beginPath();
                     context.rect(x, y, width, height);
                     context.clip();
                     break;
-                case 12: // PopClip
+                }
+                case 12: { // PopClip
                     context.restore();
                     lastFillStyle = null;
                     lastStrokeStyle = null;
@@ -243,7 +242,9 @@ globalThis.ZurfurGui.present = (function() {
                     lastFontSize = null;
                     lastLineWidth = null;
                     break;
+                }
             }
+            pc += (paramCount + 1) | 0;
         }
     };
 })();
