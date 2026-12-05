@@ -1,0 +1,50 @@
+{
+    $controller: "FormTestCheckBox",
+    $namespace: "TestApp.Test",
+    $layout: "Column",
+    $padding: "left:16,top:16,right:16,bottom:16",
+    $content: [
+        {
+            $controller: "CheckBox",
+            $name: "_checkTwoState",
+            text: "Two-state (starts unchecked)"
+        },
+        {
+            $controller: "CheckBox",
+            $name: "_checkPreset",
+            text: "Two-state (starts checked)",
+            isChecked: true
+        },
+        {
+            // A null isChecked is indeterminate.  Two-state: a click makes it checked.
+            $controller: "CheckBox",
+            $name: "_checkNullTwoState",
+            text: "Two-state (starts indeterminate)",
+            isChecked: null
+        },
+        {
+            // Three-state: a click cycles unchecked, checked, indeterminate.
+            $controller: "CheckBox",
+            $name: "_checkThreeState",
+            text: "Three-state",
+            isThreeState: true,
+            isChecked: null
+        },
+        {
+            // No text, so the label is empty.
+            $controller: "CheckBox",
+            $name: "_checkNoText"
+        },
+        {
+            $controller: "CheckBox",
+            $name: "_checkMultiline",
+            text: [ "Multiline text", "second line" ]
+        },
+        {
+            $controller: "TextView",
+            $name: "_status",
+            $margin: "top:12",
+            text: "Click a check box"
+        }
+    ]
+}

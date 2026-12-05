@@ -30,6 +30,7 @@
   7. Methods (public closer to the top, private more towards the bottom, caller functions above callee
      functions so the general call flow is downwards)
 - Use spaces everywhere, no tabs anywhere. Use 4 spaces for indentation.
+- When editing `.zui`, `.zth`, or `.cs` files, use spaces only; never use tabs.
 - Do not use class inheritance, abstract base classes, or virtual/override methods. Prefer composition and
   interfaces for polymorphic contracts.
 - All classes and functions should have comments above them that say what they do and what they are for.

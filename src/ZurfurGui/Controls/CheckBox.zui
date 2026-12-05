@@ -2,34 +2,66 @@
     $controller: "CheckBox",
     $namespace: "ZurfurGui.Controls",
     $layout: "Row",
+    $hitTest: "Always",
+    // The left padding is reserved for the box, which the control draws itself.
+    $padding: "${padding.checkbox}",
+    CheckBox.boxSize: "${size.checkbox.box}",
+    CheckBox.boxRadius: "${radius.corner.small}",
+    CheckBox.boxStrokeColor: "${color.checkbox.box.stroke | color.interactive.primary.stroke}",
+    CheckBox.boxFillColor: "${color.checkbox.box.background | color.input.background}",
+    CheckBox.markColor: "${color.checkbox.mark | color.text.primary}",
     $data: {
+        // True is checked, false is unchecked, and null is indeterminate.
         isChecked: {
+            type: "?Bool",
+            bind: "data",
+            default: "false",
+            flags: "render"
+        },
+        // When true, a click cycles false, true, null.  Otherwise a click toggles between true and false.
+        isThreeState: {
             type: "Bool",
-            bind: "data"
+            bind: "data",
+            default: "false"
         },
         text: {
             type: "TextLines",
+            flags: "render,measure",
             bind: "data:_checkText.text"
         },
-        isCheckedNullTest: {
-            type: "?Bool",
-            bind: "styledData"
+        // Width and height of the box.
+        boxSize: {
+            type: "Double",
+            bind: "styled",
+            flags: "render"
         },
-        textNullTest: {
-            type: "?TextLines",
-            bind: "styledData"
+        boxRadius: {
+            type: "Double",
+            bind: "styled",
+            flags: "render"
+        },
+        boxStrokeColor: {
+            type: "Color",
+            bind: "styled",
+            flags: "render"
+        },
+        boxFillColor: {
+            type: "Color",
+            bind: "styled",
+            flags: "render"
+        },
+        // Color of the check mark or indeterminate dash.
+        markColor: {
+            type: "Color",
+            bind: "styled",
+            flags: "render"
         }
     },
     $content: [
         {
-            $name: "_checkMark",
-            $controller: "TextView",
-            text: "[X]"
-        },
-        {
             $name: "_checkText",
             $controller: "TextView",
-            text: "CheckText"
+            $align: "vertical:center"
         }
     ]
 }

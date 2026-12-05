@@ -33,6 +33,7 @@
             $name: "_arrow",
             $controller: "TextView",
             TextView.color: "${color.text.primary}",
+            TextView.font: "name:Segoe UI Symbol,size:16",
             $padding: "${padding.combo-box.arrow}",
             $align: "horizontal:right,vertical:center",
             text: [ "▾" ]

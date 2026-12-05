@@ -149,4 +149,4 @@ mode, one with a custom item, and buttons to add at the start, add at the end, a
 selected items.
 
 The test form also has no check box that calls `SelectNearest` from `SelectionChanged`, because
-`CheckBox` has no click event yet. The method itself is implemented.
+`CheckBox` has no click event, only `DataContext.PropertyChanged`. The method itself is implemented.

@@ -1,5 +1,7 @@
-﻿using ZurfurGui.Base;
+﻿using System.Security.Cryptography;
+using ZurfurGui.Base;
 using ZurfurGui.Controls;
+using ZurfurGui.Platform;
 using ZurfurGui.Render;
 
 namespace ZurfurGui.Windows;
@@ -9,19 +11,14 @@ namespace ZurfurGui.Windows;
 /// </summary>
 public partial class DebugWindow : Controllable
 {
-    readonly bool UPDATE_ONCE_PER_SECOND = false;
-
-    RenderContext.RenderContextStats _prevContextStatsFrame;
     Renderer.RendererStats _prevRenderStatsOneSecond;
-    Renderer.RendererStats _prevRenderStats;
+    Renderer.RendererStats _prevRenderStatsFrame;
 
-    string _gc = "";
+    string _line1 = "";
+    string _line2 = "";
+
+    string _line3 = "";
     double _fps = 0;
-    double _totalMs = 0;
-    double _measureMs = 0;
-    double _renderMs = 0;
-    double _compositeMs = 0;
-    double _presentMs = 0;
 
     /// <summary>
     /// Initializes a debug window and its statistics display.
@@ -46,62 +43,69 @@ public partial class DebugWindow : Controllable
         if (View.AppWindow?.Renderer is not { } renderer)
             return;
 
-        if (UPDATE_ONCE_PER_SECOND && !renderer.FpsUpdatedOnceASecond)
-            return;
-
         // Update some stats once per second
+        var s = renderer.Stats;
         if (renderer.FpsUpdatedOnceASecond)
         {
-            _gc = $"GC: {GC.CollectionCount(2)}, {GC.CollectionCount(1)}, {GC.CollectionCount(0)}, "
-               + $"Mem={GC.GetTotalMemory(false) / 1024 / 1024} MB";
+            var diff = s - _prevRenderStatsOneSecond;
+            if (diff.FrameCount == 0)
+                return;
 
-            var s = renderer.Stats;
-            _fps = (int)(s.FrameCount - _prevRenderStatsOneSecond.FrameCount);
-            if (_fps > 0) 
-            {
-                var diff = s - _prevRenderStatsOneSecond;
+            var ivfc = 1.0 / diff.FrameCount;
 
-                _totalMs = diff.TotalMs / _fps;
-                _measureMs = diff.MeasureMs / _fps;
-                _renderMs = diff.RenderMs / _fps;
-                _compositeMs = diff.CompositeMs / _fps;
-                _presentMs = diff.PresentMs / _fps;
-            }
-            else
-            {
-                _totalMs = 0;
-                _measureMs = 0;
-                _renderMs = 0;
-                _compositeMs = 0;
-                _presentMs = 0;
-            }
-            _prevRenderStatsOneSecond = s;
-        }
+            var totalMs = diff.TotalMs * ivfc;
+            var measureMs = diff.MeasureMs * ivfc;
+            var renderMs = diff.RenderMs * ivfc;
+            var compositeMs = diff.CompositeMs * ivfc;
+            var presentMs = diff.PresentMs * ivfc;
+            var measureCount = diff.MeasureCount * ivfc;
+            var renderCount = diff.RenderCount * ivfc;
+            var compositeCount = diff.CompositeCount * ivfc;
+            var presentBufferCount = diff.PresentBufferCount * ivfc;
 
+            _fps = diff.FrameCount;
+            _line1 = $"{_fps}, ms={totalMs:F1} ({measureMs:F2}, {renderMs:F2}, {compositeMs:F2}, {presentMs:F2})";
+            _line2 = $"Meas={measureCount:F0}, Render={renderCount:F0}, Comp={compositeCount:F0}, Buff={presentBufferCount:F0}";
+            _line3 = $"GC: {GC.CollectionCount(2)}, {GC.CollectionCount(1)}, {GC.CollectionCount(0)}, "
+                + $"Mem={GC.GetTotalMemory(false) / 1024 / 1024} MB, DPR={renderer.Window.DevicePixelRatio:F2}";
 
-        // Fixup the render stats so we totals based on per frame
-        var stats = renderer.Stats;
-        var cStatsNew = renderer.RenderContextStats;
-        var cStatsDiff = cStatsNew - _prevContextStatsFrame;
-        var _window = renderer.Window;
-        var _canvas = renderer.Canvas;
-        var canvasDeviceSize = _canvas.DeviceSize;
-        var canvasStyleSize = _canvas.StyleSize;
-        var rStatsDiff = stats - _prevRenderStats;
-        TextLines text = [
-            $"{stats.FrameCount}: {_fps}, ms={_totalMs:F1} ({_measureMs:F2}, {_renderMs:F2}, {_compositeMs:F2}, {_presentMs:F2})",
-            $"Measures={rStatsDiff.MeasureCount}, Renders={rStatsDiff.RenderCount}, Composites={rStatsDiff.CompositeCount}", 
-            $"Buffer={stats.PresentBufferLength}, DPR={_window.DevicePixelRatio:F2}",
+            // Old stuff
             //$"DPR={_window.DevicePixelRatio:F2}, CDS={canvasDeviceSize:F2}, CSS={canvasStyleSize:F2}",
             //$"WIS={_window.InnerSize}, DPS={_canvas.DevicePixelSize?.ToString() ?? "?"}",
             //$"Screen size: ({_window.ScreenSize}), focus={_canvas.HasFocus}",
-            $"Text: {cStatsDiff.FillText}, Rects: {cStatsDiff.FillRect + cStatsDiff.StrokeRect}, Clips: {cStatsDiff.PushClips}",
-            _gc,
-        ];
+            //$"Text: {cStatsDiff.FillText}, Rects: {cStatsDiff.FillRect + cStatsDiff.StrokeRect}, Clips: {cStatsDiff.PushClips}",
 
-        _statsView.DataContext.Text = text;
-        _prevRenderStats = renderer.Stats;
+            // Show once per second stuff
+            _statsView.DataContext.Text = [
+                $"{s.FrameCount}: {_line1}",
+                _line2,
+                _line3,
+            ];
+            _prevRenderStatsOneSecond = s;
+        }
+        
+        if (_updateEveryFrame.DataContext.IsChecked == true)
+        {
+            var diff = s - _prevRenderStatsFrame;
+            if (diff.FrameCount == 0)
+                return;
 
-        _prevContextStatsFrame = cStatsNew;
+            var ivfc = 1.0 / diff.FrameCount;
+            var measureCount = diff.MeasureCount * ivfc;
+            var renderCount = diff.RenderCount * ivfc;
+            var compositeCount = diff.CompositeCount * ivfc;
+            var presentBufferCount = diff.PresentBufferCount * ivfc;
+
+            _statsView.DataContext.Text = [
+                $"{s.FrameCount}: {_line1}",
+            _line2 = $"Meas={measureCount:F0}, Render={renderCount:F0}, Comp={compositeCount:F0}, Buff={presentBufferCount:F0}",
+            _line3,
+            ];
+        }
+        _prevRenderStatsFrame = s;
+
+
+
+
     }
 }

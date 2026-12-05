@@ -95,5 +95,9 @@
     padding.text-edit: "left:8,top:4,right:8,bottom:0",
     padding.combo-box: "left:8,top:3,right:6,bottom:2",
     padding.combo-box.arrow: "left:4,top:0,right:0,bottom:0",
+
+    // CheckBox: the box is drawn in the left padding, so left is the box size plus the gap to the label
+    size.checkbox.box: "14",
+    padding.checkbox: "left:22,top:2,right:0,bottom:2",
   }
 }

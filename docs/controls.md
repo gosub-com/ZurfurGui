@@ -132,6 +132,45 @@ public partial class MainView
 }
 ```
 
+### CheckBox
+
+`CheckBox` displays a box with a text label. Set `isChecked` and `text` in ZUI. `isChecked` is data
+of type `?Bool`: `true` shows a check mark, `false` shows an empty box, and `null` shows an
+indeterminate dash. It defaults to `false`.
+
+```
+{
+    $name: "checkSave",
+    $controller: "CheckBox",
+    text: "Save automatically",
+    isChecked: true
+}
+```
+
+Clicking the box or its label changes `IsChecked`. A two-state check box toggles between `false` and
+`true`, and a `null` value becomes `true` on the next click. Set `isThreeState` to `true` to cycle
+through `false`, `true`, and `null`.
+
+`CheckBox` has no click event. Because `isChecked` is data, read or write `DataContext.IsChecked`
+and subscribe to `DataContext.PropertyChanged`:
+
+```csharp
+checkSave.DataContext.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == "IsChecked")
+        Save = checkSave.DataContext.IsChecked == true;
+};
+```
+
+The box is styled with `boxSize`, `boxRadius`, `boxStrokeColor`, `boxFillColor`, and `markColor`. The
+theme tokens are `color.checkbox.box.stroke`, `color.checkbox.box.background` (which reacts to hover
+and pressed), and `color.checkbox.mark`. Because `isChecked` is data, it has no view property, so
+theme conditions cannot test the check state.
+
+Limitations: there is no keyboard or focus support and no disabled state. The label gap is kept when
+`text` is empty. If `isThreeState` is turned off while `IsChecked` is `null`, the box stays
+indeterminate until it is clicked.
+
 ### Scrim
 
 `Scrim` displays a themed, full-screen overlay for transient UI such as dropdowns, menus, and modal

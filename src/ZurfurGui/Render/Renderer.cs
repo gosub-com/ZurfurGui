@@ -41,7 +41,7 @@ internal class Renderer
         public double RenderMs;
         public double CompositeMs;
         public double PresentMs;
-        public int PresentBufferLength;
+        public long PresentBufferCount;
 
         public static RendererStats operator -(RendererStats a, RendererStats b)
         {
@@ -56,6 +56,7 @@ internal class Renderer
                 RenderMs = a.RenderMs - b.RenderMs,
                 CompositeMs = a.CompositeMs - b.CompositeMs,
                 PresentMs = a.PresentMs - b.PresentMs,
+                PresentBufferCount = a.PresentBufferCount - b.PresentBufferCount
             };
 
         }
@@ -160,7 +161,7 @@ internal class Renderer
         _stats.RenderMs += compositeStartTime - renderStartTime;
         _stats.CompositeMs += presentTimeStart - compositeStartTime;
         _stats.PresentMs += totalTimer - presentTimeStart;
-        _stats.PresentBufferLength = _presentBuffer.CommandsLength;
+        _stats.PresentBufferCount += _presentBuffer.CommandsLength;
         _stats.MeasureCount = View.s_measureCount;
         var now = DateTime.UtcNow;
         FpsUpdatedOnceASecond = now.Second != _second;
@@ -365,10 +366,9 @@ internal class Renderer
         if (!DIRTY_RECT_ENABLE)
             dirtyRect = new Rect(new Point(0, 0), _canvas.DeviceSize);
 
+        _presentBuffer.Clear();
         if (dirtyRect.IsEmpty)
             return;
-
-        _presentBuffer.Clear();
 
         dirtyRect = dirtyRect.Inflate(1);
         dirtyRect = new Rect(Math.Floor(dirtyRect.X), Math.Floor(dirtyRect.Y),

@@ -15,7 +15,7 @@
                     $controller: "CheckBox",
                     $margin: "left:0,top:0,right:10,bottom:0",
                     text: "Replace",
-                    //isChecked: true,
+                    isChecked: true,
                     dock.align: "right"
                 },
                 {

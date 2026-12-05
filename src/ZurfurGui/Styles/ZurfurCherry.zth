@@ -23,6 +23,8 @@
         // Buttons, checkboxes, radio buttons, toggles, etc.
         color.interactive.primary.stroke: "isPressed ? #7A1035; isPointerOver ? #B0304A; #C090A0",
         color.interactive.primary.background: "isPressed ? #E8B8C8;  isPointerOver ? #F5E8EC; #F8D8E0",
+        // The box of a CheckBox.  The stroke and mark default to the interactive stroke and text colors.
+        color.checkbox.box.background: "isPressed ? #E8B8C8; isPointerOver ? #F5E8EC; #FFFFFF",
 
         // Items in a listbox, combobox, etc.
         color.interactive.item.background: "isPressed ? #E8B8C8;  isPointerOver ? #F5E8EC; #00000000",

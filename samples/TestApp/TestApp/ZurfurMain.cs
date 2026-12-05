@@ -23,10 +23,6 @@ public static partial class ZurfurMain
 
         app.SetMainappWindow(new FormQbfWinTest());
 
-        app.ShowWindow(new DebugWindow(), "Debug Window", 
-            location: new PointProp(10,10), sizeRequst: new SizeProp(360, null));
-
-
         app.ShowWindow(new FormQbfWinTest(), "Qbf Win Test",
             location: new PointProp(95,195), 
             sizeRequst: new SizeProp(400,500));
@@ -77,6 +73,14 @@ public static partial class ZurfurMain
         app.ShowWindow(new WindowInControlTest(), "Window In Control Test",
             location: new PointProp(50, 50),
             sizeRequst: new SizeProp(600, 500));
+
+        app.ShowWindow(new FormTestCheckBox(), "CheckBox Test",
+            location: new PointProp(700, 60),
+            sizeRequst: new SizeProp(360, 300));
+
+        app.ShowWindow(new DebugWindow(), "Debug Window",
+            location: new PointProp(10, 10), sizeRequst: new SizeProp(360, null));
+
     }
 
 }

@@ -242,11 +242,14 @@ public static class Loader
                         $"Available properties: {string.Join(", ", propertyInfoMap.Keys)}");
                 }
 
-                // Deserialize JsonElement to the expected type
+                // Deserialize JsonElement to the expected type.  A JSON null is null, even when the
+                // base type is a value type (the nullability check below reports non-nullable properties).
                 object? value;
                 try
                 {
-                    value = JsonSerializer.Deserialize(jsonElement.GetRawText(), propInfo.BaseType, s_jsonSerializerOptions);
+                    value = jsonElement.ValueKind == JsonValueKind.Null
+                        ? null
+                        : JsonSerializer.Deserialize(jsonElement.GetRawText(), propInfo.BaseType, s_jsonSerializerOptions);
                 }
                 catch (Exception ex)
                 {

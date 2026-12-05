@@ -4,6 +4,12 @@
     $layout: "Column",
     $content: [
         {
+            $name: "_updateEveryFrame",
+            $controller: "CheckBox",
+            isChecked: false,
+            text: "Update every frame"
+        },
+        {
             $name: "_statsView",
             $controller: "TextView"
         },
