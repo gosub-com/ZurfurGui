@@ -3,8 +3,9 @@
 ## Overview
 
 This repo uses a Roslyn incremental source generator (`src/ZurfurGuiGen/GenerateZui.cs`) to turn
-ZUI and ZTH files into C#. The generator targets `netstandard2.0`, and the code it generates targets
-`.NET 10`. For the file syntax, see [ZUI and ZTH file format](zui-format.md). For the `$data`
+ZUI and ZTH files into C#. It also reads C# source to generate worker proxies for methods marked
+with `[WorkerMethod]`. The generator targets `netstandard2.0`, and the code it generates targets
+`.NET 11`. For the file syntax, see [ZUI and ZTH file format](zui-format.md). For the `$data`
 section and binding categories, see [Property binding](property-binding.md). For how the generated
 registration code is used at startup, see [Initialization](initialization.md).
 
@@ -53,6 +54,22 @@ Generated files are placed under the build-generated source directory (for examp
   parameter appended: the controller is `ComboBox<Item>`, and the data class is
   `ComboBoxData<Item>`.
 - A theme is identified by a `*.zth` filename, and its top-level `name` must match the filename.
+
+### Generator pipelines
+
+`GenerateZui.Initialize` registers independent pipelines. Each one reports its own diagnostics and
+adds its own files:
+
+| Pipeline | Input | Emits | Code |
+|---|---|---|---|
+| Controllers | `*.zui` `AdditionalFiles` | `<ViewName>.Control.g.cs`, `<ViewName>.Data.g.cs` | `GenerateZui.cs`, `ZuiEmitController.cs`, `ZuiEmitData.cs` |
+| Project registry | all `*.zui`, all `*.zth`, the compilation | `ZurfurMain.g.cs` | `ZuiEmitMain.cs` |
+| Workers | `[WorkerMethod]` methods in C# source, the compilation | `<Namespace>.<Class>.Worker.g.cs`, `ZurfurWorkers.g.cs` | `ZuiEmitWorker.cs` |
+
+The pipelines don't depend on each other. In particular, the worker pipeline runs in a project that
+has no `.zui` files, and both the registry and worker pipelines add a part to `ZurfurMain` (in
+different files, with different methods). Each pipeline that needs `ZurfurMain` reports `ZUI005`
+itself when it is missing.
 
 ### Outputs
 
@@ -115,6 +132,56 @@ The project must contain a hand-written `static partial class ZurfurMain` with a
 that calls `InitializeControls()`. If the project contains generated controls or themes but no
 `ZurfurMain` class, the generator reports error `ZUI005`. The library itself provides this class
 in `src/ZurfurGui/ZurfurMain.cs`.
+
+#### 4) Worker methods (`[WorkerMethod]` → `<Class>.Worker.g.cs` and `ZurfurWorkers.g.cs`)
+
+Unlike the outputs above, these come from C# source, not from `.zui` files. For each
+`static partial` class with `[WorkerMethod]` methods, the generator adds another part of the class
+with an `<Method>Async` extension method on `Worker`, and a registration function. It also adds
+`ZurfurMain.InitializeWorkers()` to the project's `ZurfurMain` class, which calls every
+registration function. See [Workers](workers.md) for the rules, the generated shape, and the
+runtime behavior.
+
+For `[WorkerMethod] public static async Task<string> Delay(int seconds)` in `TestApp.WorkerTest`
+the generator emits this (shortened):
+
+```csharp
+namespace TestApp;
+static partial class WorkerTest
+{
+    public static Task<string> DelayAsync(this Worker worker, int seconds,
+        CancellationToken cancellationToken = default)
+        => ZuiWorkerRuntime.Call(worker, "TestApp.WorkerTest.Delay",
+            () => Zui_Delay_Local(seconds),
+            zuiWriter => { ZuiWorkerRuntime.Write(zuiWriter, seconds); }, cancellationToken);
+
+    static Task<string> Zui_Delay_Local(int seconds) => Delay(seconds);
+
+    internal static void Zui_RegisterWorkerMethods()
+        => ZuiWorkerRuntime.Register<string>("TestApp.WorkerTest.Delay", zuiReader =>
+            Zui_Delay_Local(ZuiWorkerRuntime.Read<int>(zuiReader)));
+}
+```
+
+The generator also reserves some names in the user's class and in the generated lambdas:
+`<Method>Async`, `Zui_<Method>_Local`, `Zui_RegisterWorkerMethods`, and the locals `zuiWriter` and
+`zuiReader`. A user member with one of these names causes a compiler error in the generated code.
+A method that already ends in `Async` is rejected (`ZUI008`) so it can't collide with the proxy.
+
+Notes for changing `ZuiEmitWorker.cs`:
+
+- `Analyze` runs per method in the incremental pipeline and returns only strings and `Diagnostic`
+  objects in `WorkerMethodInfo`. Keep symbols out of it so the pipeline stays cacheable.
+- A method with any diagnostic is reported and skipped, and the other methods in the class still
+  generate.
+- The id sent to the worker is `Namespace.Class.Method`. It is built in `WorkerMethodInfo.Id` and
+  must match between the proxy and the registration.
+- The supported types are in `IsSupportedType` and must match `WorkerCodec` in the library. Change
+  both together. Worker methods support primitives, strings, enums, one-dimensional arrays,
+  `List<T>`, and `Dictionary<K, V>` when their contained types are supported.
+- `ZurfurWorkers.g.cs` is emitted whenever the project has a `ZurfurMain` class, even if there are
+  no worker methods (the body is then empty) or every method has an error. That keeps the
+  `InitializeWorkers` call in a browser project's `Program.cs` compiling.
 
 ### Generic controls
 
@@ -220,6 +287,8 @@ public. They are isolated in the `ZurfurGui.Generated` namespace and marked
   controller implements it.
 - `ZuiRuntime` has the only loader calls that generated code makes: `Load`, `RegisterControl`, and
   `RegisterDataController`.
+- `ZuiWorkerRuntime` has the calls made by generated worker code: `Call`, `CallVoid`, `Register`,
+  `RegisterVoid`, `Read`, and `Write`.
 
 These are not an application API. The generator and library ship in the same package, so an
 application always gets matching versions. Members may change before 1.0. `Loader` itself keeps only
@@ -234,6 +303,7 @@ additive-only: never remove members or change signatures, add new overloads or m
 | Type | What generated code uses | Compatibility rule |
 |---|---|---|
 | `ZuiRuntime` | `Load`, `RegisterControl`, `RegisterDataController` | Never remove or change signatures. Add new methods or overloads only. |
+| `ZuiWorkerRuntime` | `Call`, `CallVoid`, `Register`, `RegisterVoid`, `Read`, `Write` | Same rule as `ZuiRuntime`. |
 | `ZuiControllable` | `TypeName`, `TypeNamespace`, `TypeUses`, `ZuiPropertyInfo` | Never remove members. New members need default interface implementations. |
 | `Controllable` | `View`, `ContentHost`, `SetDataProperty`, `OnAttach`, `OnDetach` | Same rule; it is also implemented by handwritten controls. |
 | `ZuiPropertyInfo` | Constructed in the generated property dictionary | Keep the constructor and shape stable. |
@@ -262,7 +332,10 @@ The generator reports these diagnostics:
 | `ZUI002` | An error while collecting a file, such as a missing key, a bad `bind` value, or a namespace mismatch. |
 | `ZUI003` | An internal error during controller generation. |
 | `ZUI004` | An exception while emitting the controller or data class. |
-| `ZUI005` | The project has generated code but no `ZurfurMain` class. |
+| `ZUI005` | The project has generated code or `[WorkerMethod]` methods but no `ZurfurMain` class. |
+| `ZUI007` | A class with `[WorkerMethod]` isn't a top-level, non-generic `static partial` class. |
+| `ZUI008` | A `[WorkerMethod]` isn't static, is generic, is overloaded, is `async void`, ends in `Async`, or has a parameter named `worker` or `cancellationToken`. |
+| `ZUI009` | A `[WorkerMethod]` parameter or result has an unsupported type, or is `ref`, `out`, or `in`. |
 
 ### Source map
 
@@ -283,6 +356,9 @@ The generator reports these diagnostics:
   closed generic control registration (by bare name, resolved at runtime), theme registration, and
   `RunClassConstructor` calls for open generic types.
 - `ZurfurGuiGen/ZuiEmit.cs`: shared code-emission helpers.
+- `ZurfurGuiGen/ZuiEmitWorker.cs`: finds `[WorkerMethod]` methods, validates them, and emits the
+  worker proxies, `<Class>.Worker.g.cs`, and `ZurfurMain.InitializeWorkers()` (`ZurfurWorkers.g.cs`).
+  See [Workers](workers.md).
 - `ZurfurGuiGen/ZuiDiagnostic.cs`: diagnostic creation.
 - `ZurfurGuiGen/Json.cs`: generator JSON parser (does not use `System.Text.Json`); captures
   comments and injects them as `#comment` into adjacent dictionaries, and uses explicit

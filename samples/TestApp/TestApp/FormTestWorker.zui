@@ -1,0 +1,134 @@
+{
+    $controller: "FormTestWorker",
+    $namespace: "TestApp",
+    $use: [ "ZurfurGui.Controls.ListBox" ],
+    $layout: "Dock",
+    $padding: "left:12,top:12,right:12,bottom:12",
+    $content: [
+        {
+            dock.align: "top",
+            $controller: "TextView",
+            text: "Worker Test"
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $layout: "Column",
+                    $content: [
+                        {
+                            $name: "buttonNewWorker",
+                            $controller: "Button",
+                            text: "New Worker"
+                        },
+                        {
+                            $name: "buttonDeleteWorker",
+                            $controller: "Button",
+                            text: "Delete Worker"
+                        }
+                    ]
+                },
+                {
+                    $name: "listWorkers",
+                    $controller: "ListBox<ListBoxItemText>",
+                    $sizeRequest: "width:180,height:120",
+                    selectionMode: "single",
+                    $margin: "left:12"
+                },
+                {
+                    $name: "currentWorker",
+                    $controller: "TextView",
+                    text: "No worker yet.  Press New Worker.",
+                    $margin: "left:12"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonSpin1",
+                    $controller: "Button",
+                    text: "Spin 1"
+                },
+                {
+                    $name: "buttonSpin2",
+                    $controller: "Button",
+                    text: "Spin 2"
+                },
+                {
+                    $name: "buttonSpin5",
+                    $controller: "Button",
+                    text: "Spin 5"
+                },
+                {
+                    $name: "buttonSpin10",
+                    $controller: "Button",
+                    text: "Spin 10"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonDelay1",
+                    $controller: "Button",
+                    text: "Delay 1"
+                },
+                {
+                    $name: "buttonDelay2",
+                    $controller: "Button",
+                    text: "Delay 2"
+                },
+                {
+                    $name: "buttonDelay5",
+                    $controller: "Button",
+                    text: "Delay 5"
+                },
+                {
+                    $name: "buttonDelay10",
+                    $controller: "Button",
+                    text: "Delay 10"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:12,bottom:4",
+            $content: [
+                {
+                    $controller: "TextView",
+                    text: "Call log"
+                },
+                {
+                    $name: "buttonClearLog",
+                    $controller: "Button",
+                    text: "Clear Log"
+                }
+            ]
+        },
+        {
+            $name: "eventLog",
+            $controller: "ScrollViewer",
+            autoScrollToEnd: true,
+            $backgroundColor: "${color.input.background}",
+            $borderWidth: "${stroke.width.default}",
+            $borderColor: "${color.input.stroke}",
+            $content: [
+                {
+                    $name: "eventLogText",
+                    $controller: "TextView",
+                    text: "No calls yet."
+                }
+            ]
+        }
+    ]
+}

@@ -20,7 +20,7 @@ for details.
 2. **Platform startup**
    - The application calls the platform-specific entry point:
      - **Windows:** `WinStart.Start(userCallback)`
-     - **Browser:** `BrowserStart.Start(canvasId, userCallback)`
+     - **Browser:** `BrowserStart.Start(args, userCallback, initializeWorkers)`
    - The callback receives the created `AppWindow`. `Loader.Init` calls
      `ZurfurMain.MainApp()` before invoking this callback.
 
@@ -83,14 +83,23 @@ public static partial class ZurfurMain
 }
 ```
 
-For browser targets, pass the canvas id and an `AppWindow` callback:
+For browser targets, pass the `Main` arguments (the first is the canvas id), an `AppWindow` callback,
+and the generated `ZurfurMain.InitializeWorkers`:
 
 ```csharp
-BrowserStart.Start("main", appWindow =>
+static void Main(string[] args)
 {
-    appWindow.SetMainappWindow(new MyMainForm());
-});
+    BrowserStart.Start(args, appWindow =>
+    {
+        appWindow.SetMainappWindow(new MyMainForm());
+    }, ZurfurMain.InitializeWorkers);
+}
 ```
+
+`Main` also runs inside each browser web worker, where the first argument is `--zurfur-worker`. In
+that mode `BrowserStart.Start` doesn't create a GUI. It only runs `InitializeWorkers` to register
+the worker methods and returns, so `Main` should call `Start` first and do nothing else heavy.
+Windows applications don't need `InitializeWorkers`. See [Workers](workers.md).
 
 ## Loader and control initialization
 
