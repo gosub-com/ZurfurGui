@@ -142,6 +142,9 @@ Decide whether:
 - Data must be changed on the UI thread.
 - Changes are automatically dispatched to the UI thread.
 - Off-thread changes are rejected or reported.
+- Worker methods (see [Workers](workers.md)) run off the UI thread. Creating a `View` on a worker is
+  rejected, but data objects are not checked, so this policy should also say whether worker code
+  may touch them.
 - Multiple changes may be batched into one layout and render invalidation.
 - `PropertyChanged(null)` and `PropertyChanged("")` mean refresh-all.
 - Collection notifications follow the same dispatch and batching rules.
@@ -324,7 +327,9 @@ Other documents link here instead of describing them, so they do not become stal
   with the view. See Priority 1.
 - **Pointer capture cleanup.** Automatic router cleanup of capture when a control detaches is future
   work; see [Input and pointer events](input-events.md).
-
+- **Workers.** Statics are shared on Windows but duplicated per browser worker, and cancellation
+  only abandons the wait. The planned API cleanup, possible simplifications, and other deferred
+  work are listed in [Workers](workers.md#future-improvements).
 
 # Cleanup
 
@@ -919,7 +924,7 @@ Without an API baseline, accidental public changes can pass unnoticed in review.
 
 Fix: add `Microsoft.CodeAnalysis.PublicApiAnalyzers` to the library project, generate shipped and
 unshipped API baselines, and require baseline changes to be reviewed alongside API changes. First
-verify target-framework and analyzer compatibility with both .NET 10 and .NET Standard 2.0.
+verify target-framework and analyzer compatibility with both .NET 11 and .NET Standard 2.0.
 
 ### Suggested order
 

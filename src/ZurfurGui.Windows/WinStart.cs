@@ -1,4 +1,5 @@
 using ZurfurGui.Windows;
+using ZurfurGui.Workers;
 
 namespace ZurfurGui.Windows;
 
@@ -17,6 +18,7 @@ public static class WinStart
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
+        Worker.PlatformFactory = ThreadWorker.Create;
         Application.Run(new FormZurfurGui(mainAppEntry));
     }
 }

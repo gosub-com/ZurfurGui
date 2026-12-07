@@ -3,6 +3,7 @@ using System.Runtime.InteropServices.JavaScript;
 using ZurfurGui.Browser.Interop;
 using ZurfurGui.Render;
 using ZurfurGui.Windows;
+using ZurfurGui.Workers;
 
 namespace ZurfurGui.Browser;
 
@@ -40,12 +41,28 @@ public static partial class BrowserStart
     }
 
     /// <summary>
-    /// Starts the GUI on the specified canvas and begins rendering frames.
+    /// The first application argument when the application is started inside a web worker.
     /// </summary>
-    /// <param name="canvasId">The ID of the HTML canvas element to render into.</param>
+    const string WORKER_ARG = "--zurfur-worker";
+
+    /// <summary>
+    /// Starts the GUI on the canvas named by <c>args[0]</c> and begins rendering frames.  When
+    /// the application is started inside a web worker (<c>args[0]</c> is the worker marker and
+    /// <c>args[1]</c> is the worker name), no GUI is created and this function returns.  The
+    /// worker then waits for requests from the main application.
+    /// </summary>
+    /// <param name="args">The application arguments passed to <c>Main</c>.</param>
     /// <param name="mainAppEntry">The callback used to initialize the application window.</param>
-    public static void Start(string canvasId, Action<AppWindow> mainAppEntry)
+    public static void Start(string[] args, Action<AppWindow> mainAppEntry)
     {
+        if (args.Length > 0 && args[0] == WORKER_ARG)
+        {
+            Worker.CurrentName = args.Length > 1 ? args[1] : "";
+            return;
+        }
+
+        Worker.PlatformFactory = BrowserWorker.Create;
+        var canvasId = args[0];
         var lastSize = new Base.Size(-1, -1);
         var appWindow = Loader.Init(mainAppEntry);
         var window = new BrowserWindow();

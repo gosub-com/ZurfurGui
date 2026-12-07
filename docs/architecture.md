@@ -89,7 +89,10 @@ These types are `internal` to `ZurfurGui` and are not part of the public API:
 
 - `Renderer`, including its constructor, `RenderFrame`, and statistics. `AppWindow.Renderer` is
   internal too.
-- `OsWindow`, `OsCanvas`, and `OsContext`, the interfaces a host implements.
+- `OsWindow`, `OsCanvas`, `OsContext`, and `OsWorker`, the interfaces a host implements. (`OsWorker`
+  only moves bytes. The platform start function installs its implementation: `ThreadWorker` in
+  `ZurfurGui.Windows` and `BrowserWorker` in `ZurfurGui.Browser`. The shared work is in
+  `WorkerHost`.)
 - `OsPointerEvent` and `OsWheelEvent`, the raw input events a host sends to the library. Their
   `Type` is a string that matches the platform's own event names, so a new platform can pass its
   names straight through. They are converted to the public `PointerEvent` and `WheelEvent` inside
@@ -125,6 +128,8 @@ Its hooks are public but isolated and hidden from IntelliSense:
   implements (`TypeName`, `TypeNamespace`, `TypeUses`, `ZuiPropertyInfo`).
 - `ZurfurGui.Generated.ZuiRuntime` has the loader calls generated code makes (`Load`,
   `RegisterControl`, `RegisterDataController`).
+- `ZurfurGui.Generated.ZuiWorkerRuntime` has the worker calls generated code makes (`Call`,
+  `CallVoid`, `Register`, `RegisterVoid`, `Read`, `Write`). See [Workers](workers.md).
 - `Loader` keeps only the JSON serialization members public (`JsonSerializerOptions` and
   `RegisterJsonTypeInfoResolver`). `Init`, `CreateControl`, and the rest are internal; the platform
   hosts reach `Init` through `InternalsVisibleTo`.
@@ -142,7 +147,7 @@ supported yet. Supporting them would need a separate public platform project.
 - Prefer minimal allocations and small payloads (WASM download size matters).
 - Avoid adding new dependencies unless necessary.
 - The source generator (i.e `ZurfurGuiGen`) targets `netstandard2.0`
-- The generated code targets `.net 10`
+- The generated code targets `.net 11`
 - Update the owning document (see the table above) when behavior changes. Put anything that is not
   yet implemented, deferred, or likely to become stale in
   [Future improvements](future-improvements.md) and link to it.
@@ -161,6 +166,7 @@ Each fact has one owning document. Other documents link to it rather than repeat
 | [Gesture recognizer](gesture-recognizer.md) | Gesture recognition details. |
 | [Styles and themes](styles-and-themes.md) | `.zth` tokens, theme activation and resolution. |
 | [Controls](controls.md) | The built-in control set and how to use it. |
+| [Workers](workers.md) | Background workers: `Worker`, `[WorkerMethod]`, thread and web worker implementations, known gaps. |
 | [ComboBox](combo-box.md), [ListBox](list-box.md), [ScrollViewer](scroll-viewer.md) | Control-specific behavior. |
 | [Future improvements](future-improvements.md) | Everything not yet implemented, deferred, or likely to change. |
 
@@ -183,6 +189,9 @@ Paths are relative to `src/`. For the generator source files, see the source map
 - `ZurfurGui/ZurfurMain.cs`: the library's own `MainApp()` that calls the generated
   `InitializeControls()`.
 - `ZurfurGui.Windows/WinStart.cs` and `ZurfurGui.Browser/BrowserStart.cs`: platform entry points.
+- `ZurfurGui/Workers`, `ZurfurGui.Windows/Workers`, and `ZurfurGui.Browser/Workers`: worker API,
+  shared dispatch, and platform implementations. See
+  [Workers](workers.md#source-map).
 - `docs/combo-box.md`: how the ComboBox control works, how to use it, and how to create custom item
   renderers.
 - `docs/list-box.md`: how the ListBox control works, how to use it, and how to create custom items.

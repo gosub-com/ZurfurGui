@@ -5,6 +5,10 @@
   in JSON and deterministic rules (e.g., deriving interface name by prefixing `I`).
 - Do not add horizontal rules between sections in Markdown documentation files in this repo. Follow the
   style of existing docs (e.g., architecture.md) which do not use them.
+- Split each Markdown document in `docs` with an `<!-- INTERNAL -->` marker (see architecture.md).
+  Above it goes what a user of the library needs (usage, rules, known gaps, setup). Below it goes
+  a `## Implementation Section` and anything for maintainers (internals, design rationale,
+  verification status, pitfalls, future work).
 - Prefer setting view properties (e.g. `$hitTest`) in the `*.zui` file rather than in code-behind
   when possible. Keep code-behind for behavior such as events and layout logic.
 
@@ -30,7 +34,7 @@
   7. Methods (public closer to the top, private more towards the bottom, caller functions above callee
      functions so the general call flow is downwards)
 - Use spaces everywhere, no tabs anywhere. Use 4 spaces for indentation.
-- When editing `.zui`, `.zth`, or `.cs` files, use spaces only; never use tabs.
+- When creating or editing `.zui`, `.zth`, or `.cs` files, use spaces only; never use tabs.
 - Do not use class inheritance, abstract base classes, or virtual/override methods. Prefer composition and
   interfaces for polymorphic contracts.
 - All classes and functions should have comments above them that say what they do and what they are for.
