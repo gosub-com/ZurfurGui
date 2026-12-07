@@ -52,7 +52,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "docs", "docs", "{364462A5-2
 		docs\scroll-viewer.md = docs\scroll-viewer.md
 		docs\styles-and-themes.md = docs\styles-and-themes.md
 		docs\tree-view.md = docs\tree-view.md
-		docs\workers.md = docs\workers.md
 		docs\zui-format.md = docs\zui-format.md
 	EndProjectSection
 EndProject

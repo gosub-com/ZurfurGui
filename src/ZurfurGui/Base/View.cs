@@ -168,8 +168,6 @@ public sealed class View
     /// </summary>
     public View(Controllable control)
     {
-        if (Workers.ThreadWorker.IsWorkerThread)
-            throw new InvalidOperationException("Views can't be created on a worker thread");
         Controller = control;
     }
 

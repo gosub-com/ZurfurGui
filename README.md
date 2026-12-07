@@ -4,7 +4,7 @@ While working on [Zurfur](https://github.com/gosub-com/Zurfur) and
 porting the GUI from WinForms to Avalonia, I got to thinking what it would be
 like to implement a GUI without using inheritance.  I also wanted to see how big
 a minimal C# WebAssembly GUI would be.  So far, the full download is only about 
-4 megabytes of compressed data.  
+3.1 megabytes of compressed data.  
 
 See the [live demo](https://gosub.com/zurfurgui).
 
@@ -38,7 +38,6 @@ on ZurfurGui's MDV architecture, ZUI JSON5 syntax, and controls:
 - [ScrollViewer](docs/scroll-viewer.md) — ScrollViewer control: usage, styling, and internals
 - [ListBox](docs/list-box.md) — ListBox control: usage, generic item types, styling, and internals
 - [ComboBox](docs/combo-box.md) — ComboBox control: usage, generic item types, styling, and internals
-- [Workers](docs/workers.md) — Background workers (Windows thread, browser web worker), `[WorkerMethod]`, and known gaps
 - [TreeView](docs/tree-view.md) — TreeView control: hierarchical data, selection, expansion, and styling
 - [Future Plans and Improvements](docs/future-improvements.md) — Future plans, improvements, known issues,
   and random cleanup work

@@ -63,9 +63,6 @@ public class GenerateZui : IIncrementalGenerator
             var compilation = quad.Right;
             ZuiEmitMain.GenerateZurfurMain(sourceProductionContext, compilation, collectedZuiData, collectedZthData);
         });
-
-        // Generate worker method proxies and registrations
-        ZuiEmitWorker.Register(context);
     }
 
     /// <summary>

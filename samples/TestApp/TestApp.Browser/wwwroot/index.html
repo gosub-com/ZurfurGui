@@ -72,11 +72,6 @@
                 .create();
             const exports = await dotnetRuntime.getAssemblyExports(ASSEMBLY);
             eval(exports.ZurfurGui.Browser.BrowserStart.GetBrowserStartScript());
-
-            // Web workers boot from a Blob URL, which can't see this page's import map.
-            // Resolve the (possibly fingerprinted) dotnet.js URL here and hand it to the library.
-            (/** @type {any} */ (window)).ZurfurGui.dotnetUrl = import.meta.resolve(FRAMEWORK);
-
             const config = dotnetRuntime.getConfig();
             await dotnetRuntime.runMain(config.mainAssemblyName, [CANVAS_ID]);
             document.getElementById(SPLASH_ID).remove();

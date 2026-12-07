@@ -3,7 +3,6 @@ using System.Runtime.InteropServices.JavaScript;
 using ZurfurGui.Browser.Interop;
 using ZurfurGui.Render;
 using ZurfurGui.Windows;
-using ZurfurGui.Workers;
 
 namespace ZurfurGui.Browser;
 
@@ -41,34 +40,12 @@ public static partial class BrowserStart
     }
 
     /// <summary>
-    /// The first application argument when the application is started inside a web worker.
+    /// Starts the GUI on the specified canvas and begins rendering frames.
     /// </summary>
-    const string WORKER_ARG = "--zurfur-worker";
-
-    /// <summary>
-    /// Starts the GUI on the canvas named by <c>args[0]</c> and begins rendering frames.  When
-    /// the application is started inside a web worker (<c>args[0]</c> is the worker marker and
-    /// <c>args[1]</c> is the worker name), no GUI is created.  Instead the worker methods are
-    /// registered with <paramref name="initializeWorkers"/> and this function returns.
-    /// </summary>
-    /// <param name="args">The application arguments passed to <c>Main</c>.</param>
+    /// <param name="canvasId">The ID of the HTML canvas element to render into.</param>
     /// <param name="mainAppEntry">The callback used to initialize the application window.</param>
-    /// <param name="initializeWorkers">
-    /// Registers the application's worker methods, normally <c>ZurfurMain.InitializeWorkers</c>.
-    /// </param>
-    public static void Start(string[] args, Action<AppWindow> mainAppEntry, Action initializeWorkers)
+    public static void Start(string canvasId, Action<AppWindow> mainAppEntry)
     {
-        if (args.Length > 0 && args[0] == WORKER_ARG)
-        {
-            Worker.CurrentName = args.Length > 1 ? args[1] : "";
-            Worker.PlatformFactory = _ => throw new NotSupportedException(
-                "A worker can't create another worker");
-            initializeWorkers();
-            return;
-        }
-
-        Worker.PlatformFactory = BrowserWorker.Create;
-        var canvasId = args[0];
         var lastSize = new Base.Size(-1, -1);
         var appWindow = Loader.Init(mainAppEntry);
         var window = new BrowserWindow();
