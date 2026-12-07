@@ -1355,7 +1355,7 @@ Fractional wheel deltas from precision touchpads scroll proportionally.
   scrollbars.
 - Shift+wheel scrolls horizontally when the device reports only vertical movement.
 - Horizontal wheel events scroll horizontally.
-- Ctrl is ignored by the ScrollViewer. The browser and the WinForms form use Ctrl+wheel for
+- Ctrl is ignored by the ScrollViewer. The browser and the Windows form use Ctrl+wheel for
   magnification, so the platform adapters do not forward it.
 - An axis disabled by `scrollMode` ignores its wheel movement.
 - The offset is clamped like any other `ScrollOffset` change.

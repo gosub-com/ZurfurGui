@@ -185,7 +185,7 @@ pointer moves outside it. The browser releases DOM capture on pointer-up or canc
 browser client positions to canvas device pixels using the canvas backing size and client rectangle,
 then forwards events through `OsCanvas.PointerInput`.
 
-The **WinForms** adapter listens to the canvas control's mouse move, down, up, and leave notifications
+The **Windows** adapter listens to the canvas control's mouse move, down, up, and leave notifications
 and forwards the control coordinates through that same callback. It also observes native Windows
 pointer messages so touch and pen contacts retain their device kind and contact ID. Mouse events remain
 the fallback for ordinary mouse input.
@@ -202,7 +202,7 @@ The renderer installs `PointerOver` as the callback target. Rendering and input 
 app-window view tree and the same device-coordinate space.
 
 ```text
-Browser pointer events       WinForms mouse/pointer events
+Browser pointer events       Windows mouse/pointer events
           |                            |
           +----------> shared OsPointerEvent callback
                                    |
@@ -216,7 +216,7 @@ Browser pointer events       WinForms mouse/pointer events
                                    |
                                    v
                   Update hover and press state
-                     |                      |
+                     |
                      |                      +-> PointerEntered / PointerExited
                      |                          direct notifications for chain changes
                      |
@@ -319,13 +319,13 @@ to `PointerRouter.WheelInput`. The router hit-tests the pointer position, then w
 toward the root and gives the `WheelEvent` to each view with a `Panel.PointerWheel` handler in turn.
 `Handled` stops the walk; if it remains false, the event continues toward the root.
 
-The browser adapter converts line and page deltas to `WheelEvent.UnitsPerNotch`. The WinForms adapter
+The browser adapter converts line and page deltas to `WheelEvent.UnitsPerNotch`. The Windows adapter
 converts from 120 units per detent, flips the vertical sign, and reads horizontal wheel input from the
 native `WM_MOUSEHWHEEL` message. Neither adapter forwards Ctrl+wheel, because the browser and the
-WinForms form use it for magnification.
+Windows form use it for magnification.
 
-The browser adapter forwards the DOM event's `timeStamp`; the WinForms touch and pen adapter forwards
-the native pointer message time. Where a platform supplies no timestamp (WinForms mouse), the router
+The browser adapter forwards the DOM event's `timeStamp`; the Windows touch and pen adapter forwards
+the native pointer message time. Where a platform supplies no timestamp (Windows mouse), the router
 stamps the event on arrival.
 
 The browser canvas sets `touch-action: none` so touch drags are delivered to the GUI instead of

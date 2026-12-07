@@ -378,7 +378,7 @@ Future work should release capture, clear press state, and raise `PointerCapture
 
 ### Touch, pen, and multi-contact validation
 
-The WinForms adapter preserves device kind, contact ID, and contact dimensions, but this still needs
+The Windows adapter preserves device kind, contact ID, and contact dimensions, but this still needs
 validation on actual touch and pen hardware. Testing should cover pointer cancellation, contact promotion
 to mouse messages, handle recreation, simultaneous contacts, capture takeover, and view removal while
 captured.
@@ -431,7 +431,7 @@ state; they must be revisited together with this item.
 
 ### 7. Pan, flick, and zoom need timestamps and a shared clock (design gap)
 
-Status: ***partly done*** `PointerEvent.Timestamp` is supplied by the browser and WinForms touch/pen
+Status: ***partly done*** `PointerEvent.Timestamp` is supplied by the browser and Windows touch/pen
 adapters, with a router stamp otherwise. `ClickSession` long-click movement now uses device positions.
 The click release test still uses `OriginRect`. `PreRenderFrame` still passes no elapsed time (the
 ScrollViewer flick keeps its own `Stopwatch`).
@@ -456,7 +456,7 @@ Status: ***partly done*** A separate wheel event and router path now exist. The 
 under [Mouse Wheel Improvements](#mouse-wheel-improvements).
 
 Desktop zoom usually comes from the wheel or a trackpad rather than two fingers. Add a wheel event (or a
-separate wheel callback) to `OsPointerEvent5`, the router, and the browser and WinForms adapters. Decide
+separate wheel callback) to `OsPointerEvent5`, the router, and the browser and Windows adapters. Decide
 whether it routes through the preview and bubble phases and how a recognizer opts in. Keep it out of the
 arena, because a wheel has no down/up lifetime. Not required for touch pan, but required for desktop
 zoom.
@@ -587,7 +587,7 @@ How to implement (if it reproduces), pick one:
 
 Difficulty: **medium**
 
-Both adapters drop Ctrl+wheel because the browser and the WinForms form use it to magnify the whole window. An
+Both adapters drop Ctrl+wheel because the browser and the Windows form use it to magnify the whole window. An
 application therefore cannot implement its own zoom (for example zooming a canvas or text editor) with Ctrl+wheel.
 
 How to implement:
@@ -598,7 +598,7 @@ How to implement:
   called synchronously in the JavaScript event handler, before the C# router runs. The adapter would have to ask the
   router synchronously (a "would anything handle this?" query) or always prevent the default and apply the browser
   zoom itself, which is not possible.
-- In WinForms the form's `MouseWheel` handler and the canvas both see the event, so it can be done by letting the
+- In the Windows form the `MouseWheel` handler and the canvas both see the event, so it can be done by letting the
   canvas report `Handled` back to the form.
 - Because of the browser limitation, a simpler option is a per-application switch that disables window magnification
   and forwards Ctrl+wheel to the GUI.
@@ -629,7 +629,7 @@ from item 12) that covers:
 - Two nested ScrollViewers, to confirm the current "no chaining" behavior and, after W1, the chained behavior.
 - `scrollMode` set to Horizontal and Vertical only.
 - Wheel while dragging a scrollbar thumb (W3).
-- Ctrl+wheel still magnifies in both the browser and WinForms.
+- Ctrl+wheel still magnifies in both the browser and Windows.
 - A raw `PointerWheel` handler on a plain panel that logs the event, so the deltas can be read on each platform (W5).
 
 Consider a test project with a fake canvas that raises `OsWheelEvent` once the manual coverage in item 12 exists;
