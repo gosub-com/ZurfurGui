@@ -17,36 +17,64 @@ public static class WorkerTest
     /// Synchronous method: keeps the worker busy for the given number of seconds.
     /// </summary>
     [WorkerMethod]
-    public static string SpinSeconds(int seconds)
+    public static string Spin(int seconds)
     {
-        var startThread = Environment.CurrentManagedThreadId;
-        var number = ++s_callCount;
+        var number = 0;
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.ElapsedMilliseconds < seconds * 1000)
         {
+            number++;
         }
-        return Describe("SpinSeconds", seconds, startThread, number, stopwatch);
+        return Describe("Spin", seconds, number, stopwatch);
     }
 
     /// <summary>
-    /// Asynchronous method: waits for the given number of seconds without blocking the worker.
+    /// Loops for the given number of seconds, yielding to the worker each time so it can run other calls.
     /// </summary>
     [WorkerMethod]
-    public static async Task<string> DelaySeconds(int seconds)
+    public static async Task<string> YieldAsync(int seconds)
     {
-        var startThread = Environment.CurrentManagedThreadId;
-        var number = ++s_callCount;
+        var number = 0;
         var stopwatch = Stopwatch.StartNew();
-        await Task.Delay(seconds * 1000);
-        return Describe("DelaySeconds", seconds, startThread, number, stopwatch);
+        while (stopwatch.ElapsedMilliseconds < seconds * 1000)
+        {
+            number++;
+            await Task.Yield();
+        }
+        return Describe("Yield", seconds, number, stopwatch);
+    }
+
+
+    /// <summary>
+    /// Waits for the given number of seconds in 100 ms increments.
+    /// </summary>
+    [WorkerMethod]
+    public static async Task<string> Delay(int seconds)
+    {
+        var number = 0;
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.ElapsedMilliseconds < seconds * 1000)
+        {
+            number++;
+            await Task.Delay(100);
+        }
+        return Describe("Delay", seconds, number, stopwatch);
+    }
+
+    /// <summary>
+    /// Returns this worker's GC collection counts and managed memory usage.
+    /// </summary>
+    [WorkerMethod]
+    public static string GetMemoryInfo()
+    {
+        return $"GC: {GC.CollectionCount(2)}, {GC.CollectionCount(1)}, "
+            + $"{GC.CollectionCount(0)}, Mem={GC.GetTotalMemory(false) / 1024 / 1024} MB";
     }
 
     // Formats the worker name, threads, call number, and elapsed time
-    static string Describe(string method, int seconds, int startThread, int number,
-        Stopwatch stopwatch)
+    static string Describe(string method, int seconds, int number, Stopwatch stopwatch)
     {
-        return $"{method}({seconds}) worker={Worker.CurrentName}, "
-            + $"thread {startThread} -> {Environment.CurrentManagedThreadId}, "
-            + $"static call count={number}, {stopwatch.ElapsedMilliseconds} ms";
+        return $"{Worker.CurrentName}.{method}({seconds}), "
+            + $"counts={number} in {stopwatch.ElapsedMilliseconds} ms";
     }
 }

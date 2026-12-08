@@ -33,42 +33,9 @@
                 {
                     $name: "listWorkers",
                     $controller: "ListBox<ListBoxItemText>",
-                    $sizeRequest: "width:180,height:120",
+                    $sizeRequest: "width:300,height:120",
                     selectionMode: "single",
                     $margin: "left:12"
-                },
-                {
-                    $name: "currentWorker",
-                    $controller: "TextView",
-                    text: "No worker yet.  Press New Worker.",
-                    $margin: "left:12"
-                }
-            ]
-        },
-        {
-            dock.align: "top",
-            $layout: "Row",
-            $margin: "top:8",
-            $content: [
-                {
-                    $name: "buttonSpin1",
-                    $controller: "Button",
-                    text: "Spin 1"
-                },
-                {
-                    $name: "buttonSpin2",
-                    $controller: "Button",
-                    text: "Spin 2"
-                },
-                {
-                    $name: "buttonSpin5",
-                    $controller: "Button",
-                    text: "Spin 5"
-                },
-                {
-                    $name: "buttonSpin10",
-                    $controller: "Button",
-                    text: "Spin 10"
                 }
             ]
         },
@@ -83,11 +50,6 @@
                     text: "Delay 1"
                 },
                 {
-                    $name: "buttonDelay2",
-                    $controller: "Button",
-                    text: "Delay 2"
-                },
-                {
                     $name: "buttonDelay5",
                     $controller: "Button",
                     text: "Delay 5"
@@ -96,6 +58,50 @@
                     $name: "buttonDelay10",
                     $controller: "Button",
                     text: "Delay 10"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonYield1",
+                    $controller: "Button",
+                    text: "Yield 1"
+                },
+                {
+                    $name: "buttonYield5",
+                    $controller: "Button",
+                    text: "Yield 5"
+                },
+                {
+                    $name: "buttonYield10",
+                    $controller: "Button",
+                    text: "Yield 10"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonSpin1",
+                    $controller: "Button",
+                    text: "Spin 1"
+                },
+                {
+                    $name: "buttonSpin5",
+                    $controller: "Button",
+                    text: "Spin 5"
+                },
+                {
+                    $name: "buttonSpin10",
+                    $controller: "Button",
+                    text: "Spin 10"
                 }
             ]
         },
@@ -126,7 +132,7 @@
                 {
                     $name: "eventLogText",
                     $controller: "TextView",
-                    text: "No calls yet."
+                    text: []
                 }
             ]
         }

@@ -8,9 +8,9 @@ using ZurfurGui.Workers;
 namespace TestApp;
 
 /// <summary>
-/// Manual test form for workers.  New Worker creates a worker, and the Spin and Delay buttons
-/// call a method on the selected worker.  The log shows each call and return along with the thread
-/// ids so you can check that every call runs on the same thread and a busy worker queues calls.
+/// Manual test form for workers.  New Worker creates a worker, and the Spin, Yield, and Delay
+/// buttons call a method on the selected worker.  The log shows each call and return along with
+/// the thread ids so you can check how calls run and whether a busy worker queues calls.
 /// </summary>
 public partial class FormTestWorker
 {
@@ -18,7 +18,9 @@ public partial class FormTestWorker
 
     readonly List<Worker> _workers = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly CancellationTokenSource _memoryPollingCancellation = new();
     int _nextWorkerId;
+    int _workerListVersion;
 
     // Initializes the form and attaches the button handlers.
     public FormTestWorker()
@@ -27,17 +29,20 @@ public partial class FormTestWorker
 
         buttonNewWorker.Click += ButtonNewWorker_Click;
         buttonDeleteWorker.Click += ButtonDeleteWorker_Click;
-        buttonClearLog.Click += (s, e) => eventLogText.DataContext.Text = new TextLines("No calls yet.");
-        listWorkers.SelectionChanged += (s, e) => UpdateCurrentWorker();
+        buttonClearLog.Click += (s, e) => eventLogText.DataContext.Text = [];
 
-        buttonSpin1.Click += (s, e) => Call("Spin 1", 1, (t, n) => t.SpinSecondsAsync(n));
-        buttonSpin2.Click += (s, e) => Call("Spin 2", 2, (t, n) => t.SpinSecondsAsync(n));
-        buttonSpin5.Click += (s, e) => Call("Spin 5", 5, (t, n) => t.SpinSecondsAsync(n));
-        buttonSpin10.Click += (s, e) => Call("Spin 10", 10, (t, n) => t.SpinSecondsAsync(n));
-        buttonDelay1.Click += (s, e) => Call("Delay 1", 1, (t, n) => t.DelaySecondsAsync(n));
-        buttonDelay2.Click += (s, e) => Call("Delay 2", 2, (t, n) => t.DelaySecondsAsync(n));
-        buttonDelay5.Click += (s, e) => Call("Delay 5", 5, (t, n) => t.DelaySecondsAsync(n));
-        buttonDelay10.Click += (s, e) => Call("Delay 10", 10, (t, n) => t.DelaySecondsAsync(n));
+        buttonSpin1.Click += (s, e) => Call("Spin(1)", (t) => t.SpinAsync(1));
+        buttonSpin5.Click += (s, e) => Call("Spin(5)", (t) => t.SpinAsync(5));
+        buttonSpin10.Click += (s, e) => Call("Spin(10)", (t) => t.SpinAsync(10));
+        buttonYield1.Click += (s, e) => Call("Yield(1)", (t) => t.YieldAsync(1));
+        buttonYield5.Click += (s, e) => Call("Yield(5)", (t) => t.YieldAsync(5));
+        buttonYield10.Click += (s, e) => Call("Yield(10)", (t) => t.YieldAsync(10));
+        buttonDelay1.Click += (s, e) => Call("Delay(1)", (t) => t.DelayAsync(1));
+        buttonDelay5.Click += (s, e) => Call("Delay(5)", (t) => t.DelayAsync(5));
+        buttonDelay10.Click += (s, e) => Call("Delay(10)", (t) => t.DelayAsync(10));
+
+        ButtonNewWorker_Click(null, EventArgs.Empty);
+        _ = PollWorkerMemoryAsync(_memoryPollingCancellation.Token);
     }
 
     // Creates a new worker and selects it in the worker list.
@@ -53,6 +58,7 @@ public partial class FormTestWorker
             {
                 Text = new TextLines(name)
             });
+            _workerListVersion++;
             listWorkers.Select(_workers.Count - 1);
             AddLog($"Created {name}");
         }
@@ -77,6 +83,7 @@ public partial class FormTestWorker
         var nextIndex = index < _workers.Count - 1 ? index : index - 1;
         _workers.RemoveAt(index);
         listWorkers.DataContext.Items.RemoveAt(index);
+        _workerListVersion++;
         if (_workers.Count > 0)
             listWorkers.Select(nextIndex);
 
@@ -93,7 +100,7 @@ public partial class FormTestWorker
     }
 
     // Calls a method of RemoteWorkerTest on the selected worker and logs the call and the result.
-    async void Call(string label, int seconds, Func<RemoteWorkerTest, int, Task<string>> call)
+    async void Call(string function, Func<RemoteWorkerTest, Task<string>> call)
     {
         var selectedIndex = listWorkers.SelectedIndex;
         if (selectedIndex == null)
@@ -104,26 +111,65 @@ public partial class FormTestWorker
 
         var worker = _workers[selectedIndex.Value];
         var start = _clock.ElapsedMilliseconds;
-        AddLog($"CALL {label} on {worker.Name} (UI thread {Environment.CurrentManagedThreadId})");
+        AddLog($"CALL {worker.Name}.{function}");
         try
         {
-            var result = await call(new RemoteWorkerTest(worker), seconds);
-            AddLog($"RETURN {label} on {worker.Name} after {_clock.ElapsedMilliseconds - start} ms "
-                + $"(UI thread {Environment.CurrentManagedThreadId}): {result}");
+            var result = await call(new RemoteWorkerTest(worker));
+            AddLog($"RETURN {worker.Name}.{function} after {_clock.ElapsedMilliseconds - start} ms"
+                + $": {result}");
         }
         catch (Exception ex)
         {
-            AddLog($"FAILED {label} on {worker.Name}: {ex.GetType().Name}: {ex.Message}");
+            AddLog($"FAILED {worker.Name}.{function}: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
-    // Shows which worker is selected to receive calls.
-    void UpdateCurrentWorker()
+    // Polls each worker for memory information without overlapping polling passes.
+    async Task PollWorkerMemoryAsync(CancellationToken cancellationToken)
     {
-        var selectedIndex = listWorkers.SelectedIndex;
-        currentWorker.DataContext.Text = selectedIndex is int index
-            ? new TextLines($"Selected: {_workers[index].Name}")
-            : new TextLines("Select a worker");
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                for (var index = 0; index < _workers.Count; index++)
+                {
+                    var version = _workerListVersion;
+                    var worker = _workers[index];
+                    try
+                    {
+                        var memory = await new RemoteWorkerTest(worker)
+                            .GetMemoryInfoAsync(cancellationToken);
+                        if (version == _workerListVersion)
+                        {
+                            listWorkers.DataContext.Items[index] = new ListBoxItemTextData
+                            {
+                                Text = new TextLines($"{worker.Name}: {memory}")
+                            };
+                        }
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (version == _workerListVersion)
+                            AddLog($"Memory info for {worker.Name} failed: "
+                                + $"{ex.GetType().Name}: {ex.Message}");
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    // Stops memory polling when the form is removed from its window.
+    public void OnDetach()
+    {
+        _memoryPollingCancellation.Cancel();
     }
 
     // Appends a time stamped entry to the log while keeping it within the configured limit.
@@ -132,7 +178,7 @@ public partial class FormTestWorker
         var log = new List<string>(eventLogText.DataContext.Text ?? []);
         if (log.Count >= MAXIMUM_LOG_ENTRIES)
             log.RemoveAt(0);
-        log.Add($"[{_clock.ElapsedMilliseconds,6} ms] {line}");
+        log.Add($"{line}");
         eventLogText.DataContext.Text = new TextLines(log);
     }
 }
