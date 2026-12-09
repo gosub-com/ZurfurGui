@@ -3,6 +3,7 @@
 	<TargetFramework>net11.0-browser</TargetFramework>
 	<OutputType>Exe</OutputType>
 	<RunAOTCompilation>true</RunAOTCompilation>
+	<WasmEnableExceptionHandling>false</WasmEnableExceptionHandling>
 	<PublishTrimmed>true</PublishTrimmed>
 	<TrimMode>full</TrimMode>
 	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>

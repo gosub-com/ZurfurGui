@@ -64,7 +64,26 @@
         const FRAMEWORK = "./_framework/dotnet.js";
         const ASSEMBLY = "ZurfurGui.Browser";
 
+        // Show error messages
+        function appendSplashError(error) {
+            const splashText = document.getElementById(SPLASH_ERROR_ID);
+            if (!splashText)
+                return;
+
+            const message = error instanceof Error ? error.message : String(error);
+            splashText.append(document.createElement("br"));
+            splashText.append(document.createTextNode(`ERROR: ${message}`));
+        }
+
         try {
+            // Show errors and un-handled exceptions that happen at boot
+            window.addEventListener("error", (event) => {
+                appendSplashError(event.error || event.message || "Unknown error");
+            });
+            window.addEventListener("unhandledrejection", (event) => {
+                appendSplashError(event.reason);
+            });
+
             const framework = await import(FRAMEWORK);
             const dotnetRuntime = await framework.dotnet
                 .withDiagnosticTracing(false)
@@ -75,7 +94,7 @@
 
             // Web workers boot from a Blob URL, which can't see this page's import map.
             // Resolve the (possibly fingerprinted) dotnet.js URL here and hand it to the library.
-            (/** @type {any} */ (window)).ZurfurGui.dotnetUrl = import.meta.resolve(FRAMEWORK);
+            window.ZurfurGui.dotnetUrl = import.meta.resolve(FRAMEWORK);
 
             const config = dotnetRuntime.getConfig();
             await dotnetRuntime.runMain(config.mainAssemblyName, [CANVAS_ID]);
@@ -83,7 +102,8 @@
             console.log(`App is running the main assembly '${config.mainAssemblyName}'`);
         }
         catch (e) {
-            document.getElementById(SPLASH_ERROR_ID).innerHTML = `ERROR: ${e.message}`;
+            // Show boot failures
+            appendSplashError(e);
         }
     </script>
 </body>

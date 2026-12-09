@@ -142,10 +142,8 @@ public partial class FormTestWorker
                             .GetMemoryInfoAsync(cancellationToken);
                         if (version == _workerListVersion)
                         {
-                            listWorkers.DataContext.Items[index] = new ListBoxItemTextData
-                            {
-                                Text = new TextLines($"{worker.Name}: {memory}")
-                            };
+                            listWorkers.DataContext.Items[index].Text
+                                = new TextLines($"{worker.Name}: {memory}");
                         }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
