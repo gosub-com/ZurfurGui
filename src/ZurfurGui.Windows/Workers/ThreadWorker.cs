@@ -63,15 +63,17 @@ internal sealed class ThreadWorker : OsWorker
             _pending.Clear();
         }
         _queue.CompleteAdding();
-        var exception = new WorkerException("The worker was disposed");
+        var exception = new WorkerException(
+            "The worker was disposed", typeof(WorkerException).FullName!);
         foreach (var tcs in pending)
             tcs.TrySetException(exception);
         return default;
     }
 
     // Runs on the worker thread.  The await resumes on this thread because of the worker's
-    // synchronization context.  Dispatch reports method failures in the response, so a failing
-    // call never kills the worker thread.
+    // synchronization context.  WorkerHost.Dispatch reports a failing method in its response, so
+    // the catch is only a guard that keeps the worker thread alive and the caller from waiting
+    // forever.
     async Task Execute(string id, byte[] request, TaskCompletionSource<byte[]> tcs)
     {
         try
@@ -80,7 +82,7 @@ internal sealed class ThreadWorker : OsWorker
         }
         catch (Exception e)
         {
-            tcs.TrySetException(new WorkerException(e.Message, e));
+            tcs.TrySetException(e);
         }
         finally
         {

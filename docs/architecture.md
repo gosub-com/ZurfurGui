@@ -129,7 +129,7 @@ Its hooks are public but isolated and hidden from IntelliSense:
 - `ZurfurGui.Generated.ZuiRuntime` has the loader calls generated code makes (`Load`,
   `RegisterControl`, `RegisterDataController`).
 - `ZurfurGui.Generated.ZuiWorkerRuntime` has the worker calls generated code makes (`Call`,
-  `CallVoid`, `Register`, `RegisterVoid`, `Read`, `Write`). See [Workers](workers.md).
+  `CallVoid`, `Register`, `RegisterVoid`). See [Workers](workers.md).
 - `Loader` keeps only the JSON serialization members public (`JsonSerializerOptions` and
   `RegisterJsonTypeInfoResolver`). `Init`, `CreateControl`, and the rest are internal; the platform
   hosts reach `Init` through `InternalsVisibleTo`.

@@ -7,10 +7,19 @@ namespace ZurfurGui.Workers;
 public sealed class WorkerException : Exception
 {
     /// <summary>
-    /// Creates an exception with the failure message and optional underlying exception.
+    /// Creates an exception from the message and the full type name of the exception that was
+    /// thrown on the worker.  There is no inner exception because it can't cross to a web worker.
     /// </summary>
-    public WorkerException(string message, Exception? innerException = null)
-        : base(message, innerException)
+    public WorkerException(string message, string exceptionType)
+        : base(message)
     {
+        ExceptionType = exceptionType;
     }
+
+    /// <summary>
+    /// The full type name (<see cref="Type.FullName"/>) of the exception thrown on the worker, for
+    /// example <c>System.InvalidOperationException</c>.  It is the name of this class when the
+    /// worker itself failed (for example, it was disposed while the call was pending).
+    /// </summary>
+    public string ExceptionType { get; }
 }

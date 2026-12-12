@@ -40,6 +40,10 @@ public partial class FormTestWorker
         buttonDelay1.Click += (s, e) => Call("Delay(1)", (t) => t.DelayAsync(1));
         buttonDelay5.Click += (s, e) => Call("Delay(5)", (t) => t.DelayAsync(5));
         buttonDelay10.Click += (s, e) => Call("Delay(10)", (t) => t.DelayAsync(10));
+        buttonMultiArgTest.Click += (s, e) =>
+            Call("MultiArgTest(hello, 3)", (t) => t.MultiArgTestAsync("hello", 3));
+        buttonThrowTest1.Click += (s, e) => Call("ThrowTest1()", (t) => t.ThrowTest1Async());
+        buttonThrowTest2.Click += (s, e) => Call("ThrowTest2()", (t) => t.ThrowTest2Async());
 
         ButtonNewWorker_Click(null, EventArgs.Empty);
         _ = PollWorkerMemoryAsync(_memoryPollingCancellation.Token);
@@ -99,8 +103,8 @@ public partial class FormTestWorker
         }
     }
 
-    // Calls a method of RemoteWorkerTest on the selected worker and logs the call and the result.
-    async void Call(string function, Func<RemoteWorkerTest, Task<string>> call)
+    // Calls a method of WorkerTestProxy on the selected worker and logs the call and the result.
+    async void Call(string function, Func<WorkerTestProxy, Task<string>> call)
     {
         var selectedIndex = listWorkers.SelectedIndex;
         if (selectedIndex == null)
@@ -114,13 +118,17 @@ public partial class FormTestWorker
         AddLog($"CALL {worker.Name}.{function}");
         try
         {
-            var result = await call(new RemoteWorkerTest(worker));
+            var result = await call(new WorkerTestProxy(worker));
             AddLog($"RETURN {worker.Name}.{function} after {_clock.ElapsedMilliseconds - start} ms"
                 + $": {result}");
         }
         catch (Exception ex)
         {
-            AddLog($"FAILED {worker.Name}.{function}: {ex.GetType().Name}: {ex.Message}");
+            // A WorkerException carries the type name of the exception thrown on the worker
+            var exceptionType = ex is WorkerException workerException
+                ? $", ExceptionType={workerException.ExceptionType}" : "";
+            AddLog($"FAILED {worker.Name}.{function}: {ex.GetType().Name}: {ex.Message}"
+                + exceptionType);
         }
     }
 
@@ -138,7 +146,7 @@ public partial class FormTestWorker
                     var worker = _workers[index];
                     try
                     {
-                        var memory = await new RemoteWorkerTest(worker)
+                        var memory = await new WorkerTestProxy(worker)
                             .GetMemoryInfoAsync(cancellationToken);
                         if (version == _workerListVersion)
                         {

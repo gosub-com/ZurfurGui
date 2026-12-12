@@ -11,15 +11,71 @@ using System.Threading;
 namespace ZurfurGuiGen;
 
 /// <summary>
-/// Generates the remote type and the registrations for static methods marked with
-/// [WorkerMethod].  Each containing class Foo gets a generated class RemoteFoo with an async
-/// method per worker method (Bar becomes BarAsync), and a module initializer that registers the
-/// methods, so registration is the same on every platform.  The user's class is not modified.
+/// Generates the worker proxy type and registrations for static methods marked with
+/// [WorkerMethod].  Each containing class Foo gets a generated class FooProxy with an async
+/// method per worker method (Bar becomes BarAsync).  The registration of the methods is emitted
+/// into ZurfurMain.InitializeWorkers by ZuiEmitMain, so it is the same on every platform.  The
+/// user's class is not modified.
 /// </summary>
 internal static class ZuiEmitWorker
 {
     const string AttributeName = "ZurfurGui.Workers.WorkerMethodAttribute";
+    const string MemoryPackableAttributeName = "MemoryPack.MemoryPackableAttribute";
     const string Runtime = "global::ZurfurGui.Generated.ZuiWorkerRuntime";
+    const int MaxParameters = 8;  // The most elements MemoryPack serializes in a ValueTuple
+    static readonly HashSet<string> s_memoryPackBuiltInTypes = new()
+    {
+        "System.Half", "System.Int128", "System.UInt128", "System.Numerics.BigInteger",
+        "System.TimeSpan", "System.DateTime", "System.DateTimeOffset", "System.TimeOnly",
+        "System.DateOnly", "System.TimeZoneInfo", "System.Numerics.Complex",
+        "System.Numerics.Plane", "System.Numerics.Quaternion", "System.Numerics.Matrix3x2",
+        "System.Numerics.Matrix4x4", "System.Numerics.Vector2", "System.Numerics.Vector3",
+        "System.Numerics.Vector4", "System.Uri", "System.Version", "System.Text.Rune",
+        "System.Text.StringBuilder", "System.Type", "System.Collections.BitArray",
+        "System.Globalization.CultureInfo",
+        "System.Memory`1", "System.ReadOnlyMemory`1", "System.ArraySegment`1",
+        "System.Buffers.ReadOnlySequence`1", "System.Nullable`1", "System.Lazy`1",
+        "System.Collections.Generic.KeyValuePair`2", "System.Tuple`1", "System.Tuple`2",
+        "System.Tuple`3", "System.Tuple`4", "System.Tuple`5", "System.Tuple`6",
+        "System.Tuple`7", "System.Tuple`8", "System.ValueTuple`1", "System.ValueTuple`2",
+        "System.ValueTuple`3", "System.ValueTuple`4", "System.ValueTuple`5",
+        "System.ValueTuple`6", "System.ValueTuple`7", "System.ValueTuple`8",
+        "System.Collections.Generic.List`1", "System.Collections.Generic.LinkedList`1",
+        "System.Collections.Generic.Queue`1", "System.Collections.Generic.Stack`1",
+        "System.Collections.Generic.HashSet`1", "System.Collections.Generic.SortedSet`1",
+        "System.Collections.Generic.PriorityQueue`2", "System.Collections.Generic.Dictionary`2",
+        "System.Collections.Generic.SortedList`2", "System.Collections.Generic.SortedDictionary`2",
+        "System.Collections.ObjectModel.ReadOnlyDictionary`2",
+        "System.Collections.ObjectModel.Collection`1",
+        "System.Collections.ObjectModel.ReadOnlyCollection`1",
+        "System.Collections.ObjectModel.ObservableCollection`1",
+        "System.Collections.ObjectModel.ReadOnlyObservableCollection`1",
+        "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.ICollection`1",
+        "System.Collections.Generic.IList`1",
+        "System.Collections.Generic.IReadOnlyCollection`1",
+        "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.ISet`1",
+        "System.Collections.Generic.IDictionary`2",
+        "System.Collections.Generic.IReadOnlyDictionary`2",
+        "System.Collections.Generic.ILookup`2", "System.Linq.IGrouping`2",
+        "System.Collections.Concurrent.ConcurrentBag`1",
+        "System.Collections.Concurrent.ConcurrentQueue`1",
+        "System.Collections.Concurrent.ConcurrentStack`1",
+        "System.Collections.Concurrent.ConcurrentDictionary`2",
+        "System.Collections.Concurrent.BlockingCollection`1",
+        "System.Collections.Immutable.ImmutableArray`1",
+        "System.Collections.Immutable.ImmutableList`1",
+        "System.Collections.Immutable.ImmutableQueue`1",
+        "System.Collections.Immutable.ImmutableStack`1",
+        "System.Collections.Immutable.ImmutableHashSet`1",
+        "System.Collections.Immutable.ImmutableSortedSet`1",
+        "System.Collections.Immutable.ImmutableDictionary`2",
+        "System.Collections.Immutable.ImmutableSortedDictionary`2",
+        "System.Collections.Immutable.IImmutableList`1",
+        "System.Collections.Immutable.IImmutableQueue`1",
+        "System.Collections.Immutable.IImmutableStack`1",
+        "System.Collections.Immutable.IImmutableSet`1",
+        "System.Collections.Immutable.IImmutableDictionary`2",
+    };
 
     /// <summary>
     /// Everything the emitter needs to know about one worker method.  Holds strings and
@@ -40,20 +96,35 @@ internal static class ZuiEmitWorker
         public string Id => (Namespace == "" ? "" : Namespace + ".") + ClassName + "." + MethodName;
         public string QualifiedClass
             => "global::" + (Namespace == "" ? "" : Namespace + ".") + ClassName;
-        public string RemoteName => "Remote" + ClassName;
+        public string ProxyTypeName => ClassName + "Proxy";
     }
 
     /// <summary>
-    /// Registers the pipeline that finds worker methods and generates their code.
+    /// Registers the pipeline that finds worker methods and generates the proxy classes.  Returns
+    /// the collected methods so ZurfurMain.InitializeWorkers can register them.
     /// </summary>
-    internal static void Register(IncrementalGeneratorInitializationContext context)
+    internal static IncrementalValueProvider<ImmutableArray<WorkerMethodInfo>> Register(
+        IncrementalGeneratorInitializationContext context)
     {
         var methods = context.SyntaxProvider.ForAttributeWithMetadataName(
-            AttributeName,
-            (node, _) => node is MethodDeclarationSyntax,
-            Analyze);
+                AttributeName,
+                (node, _) => node is MethodDeclarationSyntax,
+                Analyze)
+            .Collect();
 
-        context.RegisterSourceOutput(methods.Collect(), Generate);
+        context.RegisterSourceOutput(methods, Generate);
+        return methods;
+    }
+
+    /// <summary>
+    /// Emits the registration of every worker method without errors, for the body of
+    /// ZurfurMain.InitializeWorkers.
+    /// </summary>
+    internal static void EmitRegistrations(StringBuilder sb, ImmutableArray<WorkerMethodInfo> methods)
+    {
+        foreach (var m in methods)
+            if (m.Diagnostics.Count == 0)
+                EmitRegistration(sb, m);
     }
 
     // Collects the method's shape and any problems with it
@@ -75,7 +146,7 @@ internal static class ZuiEmitWorker
         void Error(string id, string title, string message)
             => info.Diagnostics.Add(ZuiDiagnostics.GetDiagnostic(location, id, title, message));
 
-        // The generated RemoteFoo class is a separate type, so the class doesn't need to be partial
+        // The generated FooProxy class is separate, so the class doesn't need to be partial
         if (cls.ContainingType != null || cls.TypeKind != TypeKind.Class || cls.IsGenericType)
             Error("ZUI007", "Invalid Worker Class",
                 $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', so it must be "
@@ -85,10 +156,10 @@ internal static class ZuiEmitWorker
             Error("ZUI007", "Invalid Worker Class",
                 $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', so it must be "
                 + "public or internal.");
-        else if (cls.ContainingNamespace.GetTypeMembers(info.RemoteName).Length > 0)
+        else if (cls.ContainingNamespace.GetTypeMembers(info.ProxyTypeName).Length > 0)
             Error("ZUI007", "Invalid Worker Class",
                 $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', but the "
-                + $"generated type '{info.RemoteName}' conflicts with an existing type.");
+                + $"generated type '{info.ProxyTypeName}' conflicts with an existing type.");
 
         if (!method.IsStatic || method.IsGenericMethod)
             Error("ZUI008", "Invalid Worker Method",
@@ -109,6 +180,10 @@ internal static class ZuiEmitWorker
         if (method.IsAsync && method.ReturnsVoid)
             Error("ZUI008", "Invalid Worker Method",
                 $"[WorkerMethod] '{method.Name}' can't be 'async void'.  Return a Task instead.");
+        if (method.Parameters.Length > MaxParameters)
+            Error("ZUI008", "Invalid Worker Method",
+                $"[WorkerMethod] '{method.Name}' can have at most {MaxParameters} parameters "
+                + "because they are sent as a tuple.  Group them into a [MemoryPackable] type.");
 
         foreach (var p in method.Parameters)
         {
@@ -118,8 +193,8 @@ internal static class ZuiEmitWorker
             else if (!IsSupportedType(p.Type))
                 Error("ZUI009", "Unsupported Worker Type",
                     $"Parameter '{p.Name}' of [WorkerMethod] '{method.Name}' has unsupported type "
-                    + $"'{p.Type.ToDisplayString()}'. Supported types include primitives, strings, "
-                    + "enums, arrays, List<T>, and Dictionary<K, V> with supported contents.");
+                    + $"'{p.Type.ToDisplayString()}'. Use a MemoryPack built-in type or decorate "
+                    + "the type with [MemoryPackable].");
             if (p.Name == "cancellationToken")
                 Error("ZUI008", "Invalid Worker Method",
                     $"Parameter '{p.Name}' of [WorkerMethod] '{method.Name}' conflicts with a "
@@ -133,8 +208,8 @@ internal static class ZuiEmitWorker
             if (!IsSupportedType(result))
                 Error("ZUI009", "Unsupported Worker Type",
                     $"[WorkerMethod] '{method.Name}' has unsupported result type "
-                    + $"'{result.ToDisplayString()}'. Supported types include primitives, strings, "
-                    + "enums, arrays, List<T>, and Dictionary<K, V> with supported contents.");
+                    + $"'{result.ToDisplayString()}'. Use a MemoryPack built-in type or decorate "
+                    + "the type with [MemoryPackable].");
             info.ResultType = TypeName(result);
         }
         return info;
@@ -167,7 +242,7 @@ internal static class ZuiEmitWorker
         return method.ReturnType;
     }
 
-    // Supported value types and collections that can cross to a web worker
+    // Checks the documented MemoryPack built-ins and explicitly annotated custom types
     static bool IsSupportedType(ITypeSymbol type)
     {
         switch (type.SpecialType)
@@ -185,21 +260,26 @@ internal static class ZuiEmitWorker
             case SpecialType.System_Double:
             case SpecialType.System_Char:
             case SpecialType.System_String:
+            case SpecialType.System_Decimal:
                 return true;
         }
         if (type.TypeKind == TypeKind.Enum)
             return true;
         if (type is IArrayTypeSymbol array)
-            return array.Rank == 1 && IsSupportedType(array.ElementType);
-        if (type is INamedTypeSymbol named
-            && named.ContainingNamespace.ToDisplayString() == "System.Collections.Generic")
-        {
-            if (named.Name == "List" && named.Arity == 1)
-                return IsSupportedType(named.TypeArguments[0]);
-            if (named.Name == "Dictionary" && named.Arity == 2)
-                return IsSupportedType(named.TypeArguments[0])
-                    && IsSupportedType(named.TypeArguments[1]);
-        }
+            return IsSupportedType(array.ElementType);
+        if (type is not INamedTypeSymbol named)
+            return false;
+        if (named.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString()
+                == MemoryPackableAttributeName))
+            return true;
+        if (named.IsUnmanagedType)
+            return true;
+
+        var builtInName = named.ContainingNamespace.IsGlobalNamespace
+            ? named.MetadataName
+            : named.ContainingNamespace.ToDisplayString() + "." + named.MetadataName;
+        if (s_memoryPackBuiltInTypes.Contains(builtInName))
+            return named.TypeArguments.All(IsSupportedType);
         return false;
     }
 
@@ -227,84 +307,97 @@ internal static class ZuiEmitWorker
         }
     }
 
-    // Emits the remote class and the module initializer that registers the methods
+    // Emits the proxy class
     static string EmitClass(List<WorkerMethodInfo> methods)
     {
         var first = methods[0];
         var access = first.IsPublic ? "public" : "internal";
         var sb = new StringBuilder();
-        sb.Append("#pragma warning disable CS1591, CA2255 // Missing XML comment, module initializer\r\n");
+        sb.Append("#pragma warning disable CS1591 // Missing XML comment\r\n");
         if (first.Namespace != "")
             sb.Append($"namespace {first.Namespace};\r\n\r\n");
 
         sb.Append($"// Calls the [WorkerMethod] methods of {first.ClassName} on a worker\r\n");
-        sb.Append($"{access} sealed class {first.RemoteName}\r\n{{\r\n");
+        sb.Append($"{access} sealed class {first.ProxyTypeName}\r\n{{\r\n");
         sb.AppendIndentedLine(1, "public global::ZurfurGui.Workers.Worker Worker { get; }");
         sb.Append("\r\n");
         sb.AppendIndentedLine(1,
-            $"public {first.RemoteName}(global::ZurfurGui.Workers.Worker worker)");
+            $"public {first.ProxyTypeName}(global::ZurfurGui.Workers.Worker worker)");
         sb.AppendIndentedLine(2,
             "=> Worker = worker ?? throw new global::System.ArgumentNullException(nameof(worker));");
         sb.Append("\r\n");
         foreach (var m in methods)
             EmitProxy(sb, m);
-        sb.Append("}\r\n\r\n");
-
-        // The runtime calls this before any code in the assembly runs.  WorkerHost runs the
-        // module constructor inside a worker that hasn't used the assembly yet.
-        sb.Append($"// Registers the worker methods of {first.ClassName} on every platform\r\n");
-        sb.Append($"static class Zui_Register{first.ClassName}\r\n{{\r\n");
-        sb.AppendIndentedLine(1, "[global::System.Runtime.CompilerServices.ModuleInitializer]");
-        sb.AppendIndentedLine(1, "internal static void Register()");
-        sb.AppendIndentedLine(1, "{");
-        foreach (var m in methods)
-            EmitRegistration(sb, m);
-        sb.AppendIndentedLine(1, "}");
         sb.Append("}\r\n");
         return sb.ToString();
     }
 
-    // Emits the method of the remote class that sends the call to the worker
+    // Emits the proxy method that sends the call to the worker
     static void EmitProxy(StringBuilder sb, WorkerMethodInfo m)
     {
-        var parameters = string.Concat(m.Parameters.Select(p => $"{p.Type} @{p.Name}, "));
         var taskType = m.ResultType == null
             ? "global::System.Threading.Tasks.Task"
             : $"global::System.Threading.Tasks.Task<{m.ResultType}>";
-        var call = m.ResultType == null ? "CallVoid" : $"Call<{m.ResultType}>";
-        var encode = string.Concat(m.Parameters.Select(
-            p => $" {Runtime}.Write(zuiWriter, @{p.Name});"));
+        var argsType = ArgsType(m);
+        var call = m.ResultType == null
+            ? $"CallVoid<{argsType}>" : $"Call<{argsType}, {m.ResultType}>";
 
         sb.AppendIndentedLine(1, $"// Calls {m.MethodName} on the worker");
         sb.AppendIndentedLine(1, $"public {taskType} {m.ProxyName}(");
-        sb.AppendIndentedLine(2, $"{parameters}"
-            + "global::System.Threading.CancellationToken cancellationToken = default)");
-        sb.AppendIndentedLine(2, $"=> {Runtime}.{call}(this.Worker, \"{m.Id}\",");
-        sb.AppendIndentedLine(3, $"zuiWriter => {{{encode} }}, cancellationToken);");
+        foreach (var p in m.Parameters)
+            sb.AppendIndentedLine(2, $"{p.Type} @{p.Name},");
+        sb.AppendIndentedLine(2,
+            "global::System.Threading.CancellationToken cancellationToken = default)");
+        sb.AppendIndentedLine(2, $"=> {Runtime}.{call}(");
+        sb.AppendIndentedLine(3, "this.Worker,");
+        sb.AppendIndentedLine(3, $"\"{m.Id}\",");
+        sb.AppendIndentedLine(3, $"{ArgsValue(m)},");
+        sb.AppendIndentedLine(3, "cancellationToken);");
         sb.Append("\r\n");
+    }
+
+    // The type of the request: a tuple with one element per parameter.  A tuple literal with
+    // zero or one element isn't possible, so those use ValueTuple directly.
+    static string ArgsType(WorkerMethodInfo m)
+    {
+        if (m.Parameters.Count == 0)
+            return "global::System.ValueTuple";
+        if (m.Parameters.Count == 1)
+            return $"global::System.ValueTuple<{m.Parameters[0].Type}>";
+        return "(" + string.Join(", ", m.Parameters.Select(p => p.Type)) + ")";
+    }
+
+    // The request value that holds the parameters of the proxy method
+    static string ArgsValue(WorkerMethodInfo m)
+    {
+        var names = string.Join(", ", m.Parameters.Select(p => "@" + p.Name));
+        return m.Parameters.Count < 2 ? $"new {ArgsType(m)}({names})" : $"({names})";
     }
 
     // Emits the registration that decodes a request and runs the method on the worker.  Whatever
     // the user wrote (sync or async, with or without a result), the handler returns a Task.
     static void EmitRegistration(StringBuilder sb, WorkerMethodInfo m)
     {
-        var register = m.ResultType == null ? "RegisterVoid" : $"Register<{m.ResultType}>";
-        var args = string.Join(", ", m.Parameters.Select(p => "@" + p.Name));
-        var callMethod = $"{m.QualifiedClass}.{m.MethodName}({args})";
-        sb.AppendIndentedLine(2, $"{Runtime}.{register}(\"{m.Id}\", zuiReader =>");
-        sb.AppendIndentedLine(2, "{");
-        foreach (var p in m.Parameters)
-            sb.AppendIndentedLine(3, $"var @{p.Name} = {Runtime}.Read<{p.Type}>(zuiReader);");
+        var argsType = ArgsType(m);
+        var register = m.ResultType == null
+            ? $"RegisterVoid<{argsType}>" : $"Register<{argsType}, {m.ResultType}>";
+        var items = string.Join(", ", m.Parameters.Select((p, i) => $"args.Item{i + 1}"));
+        var call = $"{m.QualifiedClass}.{m.MethodName}({items})";
+
+        sb.AppendIndentedLine(2, $"{Runtime}.{register}(");
+        sb.AppendIndentedLine(3, $"\"{m.Id}\",");
         if (m.ReturnsTask)
-            sb.AppendIndentedLine(3, $"return {callMethod};");
+            sb.AppendIndentedLine(3, $"args => {call});");
         else if (m.ResultType == null)
         {
-            sb.AppendIndentedLine(3, $"{callMethod};");
-            sb.AppendIndentedLine(3, "return global::System.Threading.Tasks.Task.CompletedTask;");
+            sb.AppendIndentedLine(3, "args =>");
+            sb.AppendIndentedLine(3, "{");
+            sb.AppendIndentedLine(4, $"{call};");
+            sb.AppendIndentedLine(4, "return global::System.Threading.Tasks.Task.CompletedTask;");
+            sb.AppendIndentedLine(3, "});");
         }
         else
             sb.AppendIndentedLine(3,
-                $"return global::System.Threading.Tasks.Task.FromResult({callMethod});");
-        sb.AppendIndentedLine(2, "});");
+                $"args => global::System.Threading.Tasks.Task.FromResult({call}));");
     }
 }

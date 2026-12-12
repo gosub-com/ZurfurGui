@@ -13,6 +13,8 @@ public static class Program
     {
         Console.WriteLine($"C# Main called args: '{string.Join(" ", args)}'");
 
+        // A web worker doesn't run MainApp, so register the worker methods here
+        ZurfurMain.InitializeWorkers();
         BrowserStart.Start(args, ZurfurMain.MainApp);
     }
 }

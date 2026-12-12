@@ -54,18 +54,21 @@ public class GenerateZui : IIncrementalGenerator
         context.RegisterSourceOutput(zuiData.Collect(),
             (spc, data) => GenerateControllerClasses(spc, data));
 
+        // Generate worker method proxies, and collect the methods for ZurfurMain.InitializeWorkers
+        var workerData = ZuiEmitWorker.Register(context);
+
         // Generate the ZurfurMain partial class in each project
         context.RegisterSourceOutput(zuiData.Collect().Combine(zthData.Collect())
-            .Combine(context.CompilationProvider), (sourceProductionContext, quad) =>
+            .Combine(workerData).Combine(context.CompilationProvider),
+            (sourceProductionContext, data) =>
         {
-            var collectedZuiData = quad.Left.Left;
-            var collectedZthData = quad.Left.Right;
-            var compilation = quad.Right;
-            ZuiEmitMain.GenerateZurfurMain(sourceProductionContext, compilation, collectedZuiData, collectedZthData);
+            var collectedZuiData = data.Left.Left.Left;
+            var collectedZthData = data.Left.Left.Right;
+            var collectedWorkerData = data.Left.Right;
+            var compilation = data.Right;
+            ZuiEmitMain.GenerateZurfurMain(sourceProductionContext, compilation,
+                collectedZuiData, collectedZthData, collectedWorkerData);
         });
-
-        // Generate worker method proxies and registrations
-        ZuiEmitWorker.Register(context);
     }
 
     /// <summary>

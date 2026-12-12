@@ -35,9 +35,11 @@ internal sealed class BrowserWorker : OsWorker
         {
             return await WorkerInterop.CallWorker(_workerId, id, request);
         }
+        // A failure in the method arrives as a WorkerException.  A JavaScript error here means the
+        // worker itself failed (for example, it was terminated while the call was pending).
         catch (JSException e)
         {
-            throw new WorkerException(e.Message, e);
+            throw new WorkerException(e.Message, typeof(WorkerException).FullName!);
         }
     }
 

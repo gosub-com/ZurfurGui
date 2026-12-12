@@ -7,11 +7,6 @@
     $content: [
         {
             dock.align: "top",
-            $controller: "TextView",
-            text: "Worker Test"
-        },
-        {
-            dock.align: "top",
             $layout: "Row",
             $margin: "top:8",
             $content: [
@@ -111,13 +106,24 @@
             $margin: "top:12,bottom:4",
             $content: [
                 {
-                    $controller: "TextView",
-                    text: "Call log"
-                },
-                {
                     $name: "buttonClearLog",
                     $controller: "Button",
                     text: "Clear Log"
+                },
+                {
+                    $name: "buttonMultiArgTest",
+                    $controller: "Button",
+                    text: "Multi Arg Test"
+                },
+                {
+                    $name: "buttonThrowTest1",
+                    $controller: "Button",
+                    text: "Throw Test 1"
+                },
+                {
+                    $name: "buttonThrowTest2",
+                    $controller: "Button",
+                    text: "Throw Test 2"
                 }
             ]
         },

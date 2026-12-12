@@ -17,7 +17,6 @@ public static partial class WorkerEntry
 
     /// <summary>
     /// Runs the registered worker method.  Completes with a handle for <see cref="TakeResult"/>.
-    /// A failure in the method is reported in the response bytes, the same as on Windows.
     /// </summary>
     /// <remarks>
     /// The JavaScript interop generator can't marshal <c>Task&lt;byte[]&gt;</c>, so a response is
@@ -26,9 +25,8 @@ public static partial class WorkerEntry
     [JSExport]
     public static async Task<int> Dispatch(string id, byte[] args)
     {
-        var result = await WorkerHost.Dispatch(id, args);
         var handle = s_nextResult++;
-        s_results[handle] = result;
+        s_results[handle] = await WorkerHost.Dispatch(id, args);
         return handle;
     }
 

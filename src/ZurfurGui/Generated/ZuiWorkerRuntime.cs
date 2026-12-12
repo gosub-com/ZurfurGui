@@ -1,4 +1,5 @@
 using ZurfurGui.Workers;
+using MemoryPack;
 
 namespace ZurfurGui.Generated;
 
@@ -11,66 +12,58 @@ namespace ZurfurGui.Generated;
 public static class ZuiWorkerRuntime
 {
     /// <summary>
-    /// Calls a worker method that returns a value.  <paramref name="encode"/> writes the
-    /// arguments.  When the token is cancelled the caller stops waiting and gets an
-    /// <see cref="OperationCanceledException"/>, but the worker keeps running the method and its
-    /// result is ignored.
+    /// Calls a worker method that returns a value.  The arguments are passed as a tuple (a
+    /// <c>ValueTuple</c> with one element per parameter, empty for none).  When the token is
+    /// cancelled the caller stops waiting and gets an <see cref="OperationCanceledException"/>,
+    /// but the worker keeps running the method and its result is ignored.  A failure of the
+    /// method is thrown as a <see cref="WorkerException"/>.
     /// </summary>
-    public static async Task<T> Call<T>(Worker worker, string id, Action<BinaryWriter> encode,
+    public static async Task<TResult> Call<TArgs, TResult>(Worker worker, string id, TArgs args,
         CancellationToken cancellationToken)
     {
-        var response = await Send(worker, id, encode, cancellationToken);
-        using var reader = WorkerHost.OpenResponse(response);
-        return WorkerCodec.Read<T>(reader);
+        var response = await Send(worker, id, args, cancellationToken);
+        return MemoryPackSerializer.Deserialize<TResult>(WorkerHost.Unwrap(response))!;
     }
 
     /// <summary>
-    /// Calls a worker method that doesn't return a value.  See <see cref="Call{T}"/>.
+    /// Calls a worker method that doesn't return a value.  See <see cref="Call{TArgs, TResult}"/>.
     /// </summary>
-    public static async Task CallVoid(Worker worker, string id, Action<BinaryWriter> encode,
+    public static async Task CallVoid<TArgs>(Worker worker, string id, TArgs args,
         CancellationToken cancellationToken)
     {
-        var response = await Send(worker, id, encode, cancellationToken);
-        WorkerHost.OpenResponse(response).Dispose();
+        WorkerHost.Unwrap(await Send(worker, id, args, cancellationToken));
     }
 
     /// <summary>
-    /// Writes one argument.  Called from generated code that encodes a request.
+    /// Registers a worker method that returns a value.  The handler receives the deserialized
+    /// arguments tuple and returns the task that runs the method.  Called from the generated
+    /// <c>ZurfurMain.InitializeWorkers</c> of each project that has worker methods.
     /// </summary>
-    public static void Write<T>(BinaryWriter writer, T value)
-        => WorkerCodec.Write(writer, value);
-
-    /// <summary>
-    /// Reads one argument.  Called from generated code that decodes a request.
-    /// </summary>
-    public static T Read<T>(BinaryReader reader)
-        => WorkerCodec.Read<T>(reader);
-
-    /// <summary>
-    /// Registers a worker method that returns a value.  The handler reads the arguments and
-    /// returns the task that runs the method.  Called from the module initializer generated into
-    /// each assembly that has worker methods.
-    /// </summary>
-    public static void Register<T>(string id, Func<BinaryReader, Task<T>> handler)
+    public static void Register<TArgs, TResult>(string id, Func<TArgs, Task<TResult>> handler)
     {
-        WorkerHost.Register(id, async (reader, writer) =>
-            WorkerCodec.Write(writer, await handler(reader)));
+        WorkerHost.Register(id, async request =>
+            MemoryPackSerializer.Serialize(
+                await handler(MemoryPackSerializer.Deserialize<TArgs>(request)!)));
     }
 
     /// <summary>
     /// Registers a worker method that doesn't return a value.
     /// </summary>
-    public static void RegisterVoid(string id, Func<BinaryReader, Task> handler)
+    public static void RegisterVoid<TArgs>(string id, Func<TArgs, Task> handler)
     {
-        WorkerHost.Register(id, (reader, writer) => handler(reader));
+        WorkerHost.Register(id, async request =>
+        {
+            await handler(MemoryPackSerializer.Deserialize<TArgs>(request)!);
+            return Array.Empty<byte>();
+        });
     }
 
     // Sends the request to the worker and waits for the response, or for cancellation
-    static async Task<byte[]> Send(Worker worker, string id, Action<BinaryWriter> encode,
+    static Task<byte[]> Send<TArgs>(Worker worker, string id, TArgs args,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var request = WorkerHost.WriteRequest(encode);
-        return await worker.Os.SendAsync(id, request).WaitAsync(cancellationToken);
+        var request = MemoryPackSerializer.Serialize(args);
+        return worker.Os.SendAsync(id, request).WaitAsync(cancellationToken);
     }
 }

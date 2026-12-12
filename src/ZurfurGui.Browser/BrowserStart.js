@@ -342,7 +342,8 @@ globalThis.ZurfurGui.createWorker = function (name) {
                         call.reject(new Error(message.error));
                     }
                     else {
-                        // Park the bytes; .NET collects them with takeWorkerResult (it can't marshal Task<byte[]>)
+                        // Park the bytes; .NET collects them with takeWorkerResult (it can't marshal
+                        // Task<byte[]>).
                         const handle = zg.nextResultId++;
                         zg.results.set(handle, message.result);
                         call.resolve(handle);

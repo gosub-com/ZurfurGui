@@ -17,7 +17,8 @@ internal static void GenerateZurfurMain(
     SourceProductionContext sourceProductionContext,
     Compilation compilation,
     ImmutableArray<ZuiFileInfo> zuiData,
-    ImmutableArray<ZuiFileInfo> zthData
+    ImmutableArray<ZuiFileInfo> zthData,
+    ImmutableArray<ZuiEmitWorker.WorkerMethodInfo> workerData
     )
     {
         // Build a list of generated controls (errors already reported in GenerateControllerClasses)
@@ -36,8 +37,8 @@ internal static void GenerateZurfurMain(
                 return true;
             });
 
-        // Skip if no controls, styles, or themes were generated
-        if (!generatedControls.Any() && !generatedThemes.Any())
+        // Skip if no controls, themes, or worker methods exist, because this isn't a framework project
+        if (!generatedControls.Any() && !generatedThemes.Any() && workerData.IsEmpty)
             return;
 
         // Find and validate ZurfurMain
@@ -58,13 +59,14 @@ internal static void GenerateZurfurMain(
         // Generate source code
         var zurfurMainNamespace = zurfurMainClass.ContainingNamespace.ToDisplayString();
         var zurfurMainSource = GenerateZurfurMainSource(sourceProductionContext, compilation,
-            zurfurMainNamespace, generatedControls, generatedThemes);
+            zurfurMainNamespace, generatedControls, generatedThemes, workerData);
         sourceProductionContext.AddSource("ZurfurMain.g.cs", SourceText.From(zurfurMainSource, System.Text.Encoding.UTF8));
     }
 
 internal static string GenerateZurfurMainSource(SourceProductionContext sourceProductionContext,
     Compilation compilation, string zurfurMainNamespace,
-    IEnumerable<ZuiFileInfo> generatedControls, IEnumerable<ZuiFileInfo> generatedThemes)
+    IEnumerable<ZuiFileInfo> generatedControls, IEnumerable<ZuiFileInfo> generatedThemes,
+    ImmutableArray<ZuiEmitWorker.WorkerMethodInfo> workerData)
     {
         var controlList = generatedControls.ToList();
 
@@ -159,6 +161,8 @@ internal static string GenerateZurfurMainSource(SourceProductionContext sourcePr
         sb.AppendIndentedLine(1, "// The user created function MainApp should call this function");
         sb.AppendIndentedLine(1, "public static void InitializeControls()");
         sb.AppendIndentedLine(1, "{");
+        sb.AppendIndentedLine(2, "InitializeWorkers();");
+        sb.Append("\r\n");
         sb.AppendIndentedLine(2, "// Run static constructors to register control properties");
         if (!string.IsNullOrWhiteSpace(runStaticConstructors))
             sb.Append(runStaticConstructors).Append("\r\n");
@@ -180,6 +184,19 @@ internal static string GenerateZurfurMainSource(SourceProductionContext sourcePr
         if (!string.IsNullOrWhiteSpace(registerThemes))
             sb.Append(registerThemes);
         sb.AppendIndentedLine(1, "}");
+        sb.Append("\r\n");
+
+        sb.AppendIndentedLine(1, "// Registers the [WorkerMethod] methods of this project.  InitializeControls calls this,");
+        sb.AppendIndentedLine(1, "// and a browser Main calls it first because a web worker doesn't run MainApp.");
+        sb.AppendIndentedLine(1, "public static void InitializeWorkers()");
+        sb.AppendIndentedLine(1, "{");
+        ZuiEmitWorker.EmitRegistrations(sb, workerData);
+        sb.AppendIndentedLine(2, "InitializeLibraryWorkers();");
+        sb.AppendIndentedLine(1, "}");
+        sb.Append("\r\n");
+        sb.AppendIndentedLine(1, "// Optional.  Implement this in the user's ZurfurMain to call InitializeWorkers of");
+        sb.AppendIndentedLine(1, "// the libraries that have worker methods.  The call is removed if it isn't implemented.");
+        sb.AppendIndentedLine(1, "static partial void InitializeLibraryWorkers();");
         sb.Append("}");
         return sb.ToString();
     }

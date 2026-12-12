@@ -7,10 +7,10 @@ Windows and browser targets.
 
 
 The source generator emits a `ZurfurMain.InitializeControls()` method for each project containing
-ZUI or theme files. It registers control types, concrete data-controller factories, closed generic
-control usages, property keys, and themes. Each project must declare a `static partial class
-ZurfurMain` (the generator reports `ZUI005` otherwise). See [Code generation](code-generation.md)
-for details.
+ZUI or theme files, or `[WorkerMethod]` methods. It registers control types, concrete
+data-controller factories, closed generic control usages, property keys, themes, and worker
+methods. Each such project must declare a `static partial class ZurfurMain` (the generator reports
+`ZUI005` otherwise). See [Code generation](code-generation.md) for details.
 
 ## Startup Sequence
 
@@ -21,13 +21,15 @@ for details.
    - The application calls the platform-specific entry point:
      - **Windows:** `WinStart.Start(userCallback)`
      - **Browser:** `BrowserStart.Start(args, userCallback)`
-   - The callback receives the created `AppWindow`. `Loader.Init` calls
-     `ZurfurMain.MainApp()` before invoking this callback.
+   - The callback receives the created `AppWindow`. `Loader.Init` calls the library's own
+     `ZurfurGui.ZurfurMain.MainApp()` before invoking this callback. The application's
+     `ZurfurMain.MainApp` is typically the callback.
 
 3. **Library initialization**
    - `WinStart.Start` or `BrowserStart.Start` calls `Loader.Init(...)`.
-   - `Loader.Init` initializes built-in layouts, calls the application's `ZurfurMain.MainApp()`,
-     creates an `AppWindow`, and finally invokes the platform callback with that window.
+   - `Loader.Init` initializes built-in layouts, calls the library's own
+     `ZurfurGui.ZurfurMain.MainApp()`, creates an `AppWindow`, and finally invokes the platform
+     callback with that window.
 
 4. **Generated registration**
    - `ZurfurMain.MainApp()` must call the generated `InitializeControls()` method before creating
@@ -41,10 +43,13 @@ for details.
      - registers closed generic controller usages discovered in ZUI files, resolving the base
        generic control and item controller by bare name at runtime (see
        [Loader registration and lookup](#loader-registration-and-lookup)); and
-     - registers themes.
+     - registers themes; and
+     - calls the generated `InitializeWorkers()`, which registers the project's `[WorkerMethod]`
+       methods.
    - If using third-party libraries or plugins, call their `ZurfurMain.InitializeControls()` methods
      at this stage too, before any of your own closed generic usages of their controls are
-     registered or loaded.
+     registered or loaded. A library's worker methods are registered by its `InitializeControls()`
+     as well.
 
 5. **Application logic**
    - After all required initialization methods return, the callback can create windows and controls,
@@ -52,7 +57,7 @@ for details.
 
 ## Example startup code
 
-`Loader.Init` invokes `ZurfurMain.MainApp()` for library and generated registration. The platform
+`Loader.Init` invokes the library's own `ZurfurMain.MainApp()` for its registration. The platform
 callback is separate and receives the `AppWindow` used to set up the main application control.
 For Windows:
 
@@ -97,8 +102,19 @@ static void Main(string[] args)
 ```
 
 `Main` also runs inside each browser web worker, where the first argument is `--zurfur-worker`. In
-that mode `BrowserStart.Start` doesn't create a GUI and returns, so `Main` should call `Start`
-first and do nothing else heavy. Worker methods need no registration call on either platform. See
+that mode `BrowserStart.Start` doesn't create a GUI and returns, and `MainApp` doesn't run. So
+`Main` should call `ZurfurMain.InitializeWorkers()` (which registers the worker methods) and then
+`Start`, and do nothing else heavy:
+
+```csharp
+static void Main(string[] args)
+{
+    ZurfurMain.InitializeWorkers();
+    BrowserStart.Start(args, ZurfurMain.MainApp);
+}
+```
+
+Windows needs no such call, because `InitializeControls()` calls `InitializeWorkers()`. See
 [Workers](workers.md).
 
 ## Loader and control initialization

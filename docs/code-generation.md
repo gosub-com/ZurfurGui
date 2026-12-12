@@ -64,11 +64,12 @@ adds its own files:
 |---|---|---|---|
 | Controllers | `*.zui` `AdditionalFiles` | `<ViewName>.Control.g.cs`, `<ViewName>.Data.g.cs` | `GenerateZui.cs`, `ZuiEmitController.cs`, `ZuiEmitData.cs` |
 | Project registry | all `*.zui`, all `*.zth`, the compilation | `ZurfurMain.g.cs` | `ZuiEmitMain.cs` |
-| Workers | `[WorkerMethod]` methods in C# source, the compilation | `<Namespace>.<Class>.Worker.g.cs` | `ZuiEmitWorker.cs` |
+| Workers | `[WorkerMethod]` methods in C# source, the compilation | `<Namespace>.<Class>.Worker.g.cs`, and the registration in `ZurfurMain.g.cs` | `ZuiEmitWorker.cs`, `ZuiEmitMain.cs` |
 
-The pipelines don't depend on each other. In particular, the worker pipeline runs in a project that
-has no `.zui` files and doesn't need a `ZurfurMain` class. The registry pipeline reports `ZUI005`
-itself when `ZurfurMain` is missing.
+The controller and registry pipelines don't depend on each other. The worker pipeline emits its
+proxy files by itself, and its methods also feed the registry pipeline, which writes
+`InitializeWorkers` into `ZurfurMain.g.cs`. So a project with `[WorkerMethod]` methods needs a
+`ZurfurMain` class, and the registry pipeline reports `ZUI005` itself when it is missing.
 
 ### Outputs
 
@@ -128,60 +129,74 @@ unique across all libraries loaded by the application, regardless of namespace. 
 enforces this and throws if two different types are registered under the same bare name.
 
 The project must contain a hand-written `static partial class ZurfurMain` with a `MainApp()` method
-that calls `InitializeControls()`. If the project contains generated controls or themes but no
-`ZurfurMain` class, the generator reports error `ZUI005`. The library itself provides this class
-in `src/ZurfurGui/ZurfurMain.cs`.
+that calls `InitializeControls()`. If the project contains generated controls, themes, or
+`[WorkerMethod]` methods but no `ZurfurMain` class, the generator reports error `ZUI005`. A project
+with none of those isn't a framework project and gets no `ZurfurMain.g.cs`. The library itself
+provides this class in `src/ZurfurGui/ZurfurMain.cs`.
+
+The generated `ZurfurMain` also has `InitializeWorkers()`, which `InitializeControls()` calls (see
+output #4).
 
 #### 4) Worker methods (`[WorkerMethod]` → `<Class>.Worker.g.cs`)
 
 Unlike the outputs above, these come from C# source, not from `.zui` files. For each class with
-`[WorkerMethod]` methods, the generator adds a separate class `Remote<Class>` with an
-`<Method>Async` method for each, and a static class `Zui_Register<Class>` whose `Register` method
-is a module initializer, so it runs on every platform without any application code calling it.
+`[WorkerMethod]` methods, the generator adds a separate class `<Class>Proxy` with an
+`<Method>Async` method for each. The registration of the methods is emitted into
+`ZurfurMain.InitializeWorkers()` in `ZurfurMain.g.cs`, which `InitializeControls()` calls, so it is
+the same on every platform. A browser `Main` also calls it, because a web worker doesn't run
+`MainApp`. `InitializeWorkers()` ends with a call to the optional partial method
+`InitializeLibraryWorkers()`, which the user can implement to call a library's
+`InitializeWorkers()`.
 The user's class is not changed, so it doesn't need to be `partial`.
 See [Workers](workers.md) for the rules, the generated shape, and the runtime behavior.
 
 For `[WorkerMethod] public static async Task<string> Delay(int seconds)` in `TestApp.WorkerTest`
-the generator emits this (shortened):
+the generator emits this (shortened). The first part is in `TestApp.WorkerTest.Worker.g.cs` and the
+second is in `ZurfurMain.g.cs`:
 
 ```csharp
 namespace TestApp;
 
-public sealed class RemoteWorkerTest
+public sealed class WorkerTestProxy
 {
     public Worker Worker { get; }
 
-    public RemoteWorkerTest(Worker worker)
+    public WorkerTestProxy(Worker worker)
         => Worker = worker ?? throw new ArgumentNullException(nameof(worker));
 
-    public Task<string> DelayAsync(int seconds, CancellationToken cancellationToken = default)
-        => ZuiWorkerRuntime.Call<string>(this.Worker, "TestApp.WorkerTest.Delay",
-            zuiWriter => { ZuiWorkerRuntime.Write(zuiWriter, seconds); }, cancellationToken);
+    public Task<string> DelayAsync(
+        int seconds,
+        CancellationToken cancellationToken = default)
+        => ZuiWorkerRuntime.Call<ValueTuple<int>, string>(
+            this.Worker,
+            "TestApp.WorkerTest.Delay",
+            new ValueTuple<int>(seconds),
+            cancellationToken);
 }
 
-static class Zui_RegisterWorkerTest
+static partial class ZurfurMain
 {
-    [ModuleInitializer]
-    internal static void Register()
+    public static void InitializeWorkers()
     {
-        ZuiWorkerRuntime.Register<string>("TestApp.WorkerTest.Delay", zuiReader =>
-        {
-            var seconds = ZuiWorkerRuntime.Read<int>(zuiReader);
-            return TestApp.WorkerTest.Delay(seconds);
-        });
+        ZuiWorkerRuntime.Register<ValueTuple<int>, string>(
+            "TestApp.WorkerTest.Delay",
+            args => global::TestApp.WorkerTest.Delay(args.Item1));
+        InitializeLibraryWorkers();
     }
+
+    static partial void InitializeLibraryWorkers();
 }
 ```
 
-The registration adapts the method to a `Task` whatever the user wrote: a `Task` result is returned
-as is, a synchronous result goes through `Task.FromResult`, and a synchronous `void` method returns
+The arguments travel as a tuple with one element per parameter: `(A, B)` for two or more (at most 8,
+otherwise `ZUI008`), `ValueTuple<A>` for one, and `ValueTuple` for none. The registration adapts
+the method to a `Task` whatever the user wrote: a `Task` result is returned as is, a synchronous
+result goes through `Task.FromResult`, and a synchronous `void` method returns
 `Task.CompletedTask`.
 
 The generated method name is the user's name plus `Async`, unless it already ends in `Async`. The
-generator reserves a few names: the locals `zuiWriter` and `zuiReader` in the generated lambdas
-(a user parameter with one of these names causes a compiler error in the generated code), the
-parameter name `cancellationToken` (`ZUI008`), the type `Remote<Class>` (`ZUI007` if it exists),
-and the type `Zui_Register<Class>`.
+generated code has no locals, so nothing conflicts with parameter names. The parameter name
+`cancellationToken` is reserved (`ZUI008`), as is the type `<Class>Proxy` (`ZUI007` if it exists).
 
 Notes for changing `ZuiEmitWorker.cs`:
 
@@ -192,12 +207,12 @@ Notes for changing `ZuiEmitWorker.cs`:
 - The id sent to the worker is `Namespace.Class.Method`. It is built in `WorkerMethodInfo.Id` and
   must match between the remote class and the registration. It uses the user's method name, not
   the generated `Async` name (`WorkerMethodInfo.ProxyName`).
-- The supported types are in `IsSupportedType` and must match `WorkerCodec` in the library. Change
-  both together. Worker methods support primitives, strings, enums, one-dimensional arrays,
-  `List<T>`, and `Dictionary<K, V>` when their contained types are supported.
-- `Zui_Register<Class>.Register` is the module initializer, one per worker class. It is the same
-  on every platform. `WorkerHost` runs it on demand inside a worker that hasn't used the assembly
-  yet (see [Workers](workers.md)).
+- The supported types are checked in `IsSupportedType`: MemoryPack built-in types and custom types
+  decorated with `[MemoryPackable]`. MemoryPack's source generator validates annotated declarations.
+- `ZuiEmitWorker.Register` returns the collected `WorkerMethodInfo` list so the `ZurfurMain`
+  pipeline in `GenerateZui` can pass it to `ZuiEmitMain`, which calls
+  `ZuiEmitWorker.EmitRegistrations` inside `InitializeWorkers`. Registration is the same on every
+  platform and idempotent (see [Workers](workers.md)).
 - Adding remote objects later would extend `EmitClass`, `EmitProxy`, and `EmitRegistration` (see
   Future improvements in [Workers](workers.md)).
 
@@ -306,7 +321,8 @@ public. They are isolated in the `ZurfurGui.Generated` namespace and marked
 - `ZuiRuntime` has the only loader calls that generated code makes: `Load`, `RegisterControl`, and
   `RegisterDataController`.
 - `ZuiWorkerRuntime` has the calls made by generated worker code: `Call`, `CallVoid`, `Register`,
-  `RegisterVoid`, `Read`, and `Write`. It only forwards to the internal `WorkerHost`.
+  and `RegisterVoid`. It handles MemoryPack serialization of arguments and results and coordinates
+  with `WorkerHost`.
 
 These are not an application API. The generator and library ship in the same package, so an
 application always gets matching versions. Members may change before 1.0. `Loader` itself keeps only
@@ -321,7 +337,7 @@ additive-only: never remove members or change signatures, add new overloads or m
 | Type | What generated code uses | Compatibility rule |
 |---|---|---|
 | `ZuiRuntime` | `Load`, `RegisterControl`, `RegisterDataController` | Never remove or change signatures. Add new methods or overloads only. |
-| `ZuiWorkerRuntime` | `Call`, `CallVoid`, `Register`, `RegisterVoid`, `Read`, `Write` | Same rule as `ZuiRuntime`. |
+| `ZuiWorkerRuntime` | `Call`, `CallVoid`, `Register`, `RegisterVoid` | Same rule as `ZuiRuntime`. |
 | `ZuiControllable` | `TypeName`, `TypeNamespace`, `TypeUses`, `ZuiPropertyInfo` | Never remove members. New members need default interface implementations. |
 | `Controllable` | `View`, `ContentHost`, `SetDataProperty`, `OnAttach`, `OnDetach` | Same rule; it is also implemented by handwritten controls. |
 | `ZuiPropertyInfo` | Constructed in the generated property dictionary | Keep the constructor and shape stable. |
@@ -350,9 +366,9 @@ The generator reports these diagnostics:
 | `ZUI002` | An error while collecting a file, such as a missing key, a bad `bind` value, or a namespace mismatch. |
 | `ZUI003` | An internal error during controller generation. |
 | `ZUI004` | An exception while emitting the controller or data class. |
-| `ZUI005` | The project has generated controls or themes but no `ZurfurMain` class. |
-| `ZUI007` | A class with `[WorkerMethod]` isn't a top-level, non-generic, `public` or `internal` class, or the generated `Remote<Class>` type already exists. |
-| `ZUI008` | A `[WorkerMethod]` isn't static, is generic, isn't `public` or `internal`, is overloaded, is `async void`, would generate the same name as another worker method (`Foo` and `FooAsync`), or has a parameter named `cancellationToken`. |
+| `ZUI005` | The project has generated controls, themes, or worker methods but no `ZurfurMain` class. |
+| `ZUI007` | A class with `[WorkerMethod]` isn't a top-level, non-generic, `public` or `internal` class, or the generated `<Class>Proxy` type already exists. |
+| `ZUI008` | A `[WorkerMethod]` isn't static, is generic, isn't `public` or `internal`, is overloaded, is `async void`, has more than 8 parameters, would generate the same name as another worker method (`Foo` and `FooAsync`), or has a parameter named `cancellationToken`. |
 | `ZUI009` | A `[WorkerMethod]` parameter or result has an unsupported type, or is `ref`, `out`, or `in`. |
 
 ### Source map
@@ -375,7 +391,7 @@ The generator reports these diagnostics:
   `RunClassConstructor` calls for open generic types.
 - `ZurfurGuiGen/ZuiEmit.cs`: shared code-emission helpers.
 - `ZurfurGuiGen/ZuiEmitWorker.cs`: finds `[WorkerMethod]` methods, validates them, and emits the
-  worker remote classes and registrations, `<Class>.Worker.g.cs`.
+  worker proxy classes and registrations, `<Class>.Worker.g.cs`.
   See [Workers](workers.md).
 - `ZurfurGuiGen/ZuiDiagnostic.cs`: diagnostic creation.
 - `ZurfurGuiGen/Json.cs`: generator JSON parser (does not use `System.Text.Json`); captures
