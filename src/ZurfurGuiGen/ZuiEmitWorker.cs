@@ -11,11 +11,12 @@ using System.Threading;
 namespace ZurfurGuiGen;
 
 /// <summary>
-/// Generates the worker proxy type and registrations for static methods marked with
-/// [WorkerMethod].  Each containing class Foo gets a generated class FooProxy with an async
-/// method per worker method (Bar becomes BarAsync).  The registration of the methods is emitted
-/// into ZurfurMain.InitializeWorkers by ZuiEmitMain, so it is the same on every platform.  The
-/// user's class is not modified.
+/// Generates the worker proxy type and registrations for instance methods marked with
+/// [WorkerMethod].  Each containing class Foo gets a generated class FooProxy with a static
+/// CreateAsync(worker) that creates a Foo inside a worker, and an async method per worker method
+/// (Bar becomes BarAsync) that calls it.  The registration of the constructor and methods is
+/// emitted into ZurfurMain.InitializeWorkers by ZuiEmitMain, so it is the same on every platform.
+/// The user's class is not modified.
 /// </summary>
 internal static class ZuiEmitWorker
 {
@@ -93,7 +94,9 @@ internal static class ZuiEmitWorker
         public bool ReturnsTask;
         public List<Diagnostic> Diagnostics = new();
 
-        public string Id => (Namespace == "" ? "" : Namespace + ".") + ClassName + "." + MethodName;
+        public string Id => ClassId + "." + MethodName;
+        public string ConstructorId => ClassId + "..ctor";
+        string ClassId => (Namespace == "" ? "" : Namespace + ".") + ClassName;
         public string QualifiedClass
             => "global::" + (Namespace == "" ? "" : Namespace + ".") + ClassName;
         public string ProxyTypeName => ClassName + "Proxy";
@@ -117,14 +120,21 @@ internal static class ZuiEmitWorker
     }
 
     /// <summary>
-    /// Emits the registration of every worker method without errors, for the body of
-    /// ZurfurMain.InitializeWorkers.
+    /// Emits the registration of every worker class and its methods without errors, for the
+    /// body of ZurfurMain.InitializeWorkers.
     /// </summary>
     internal static void EmitRegistrations(StringBuilder sb, ImmutableArray<WorkerMethodInfo> methods)
     {
-        foreach (var m in methods)
-            if (m.Diagnostics.Count == 0)
+        foreach (var group in methods.Where(m => m.Diagnostics.Count == 0)
+            .GroupBy(m => (m.Namespace, m.ClassName)))
+        {
+            var first = group.First();
+            sb.AppendIndentedLine(2, $"{Runtime}.RegisterCreate<{first.QualifiedClass}>(");
+            sb.AppendIndentedLine(3,
+                $"\"{first.ConstructorId}\", () => new {first.QualifiedClass}());");
+            foreach (var m in group)
                 EmitRegistration(sb, m);
+        }
     }
 
     // Collects the method's shape and any problems with it
@@ -151,19 +161,34 @@ internal static class ZuiEmitWorker
             Error("ZUI007", "Invalid Worker Class",
                 $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', so it must be "
                 + "a top-level, non-generic class.");
+        else if (cls.IsStatic || cls.IsAbstract)
+            Error("ZUI007", "Invalid Worker Class",
+                $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', so it must not "
+                + "be static or abstract because an object of it is created in the worker.");
         else if (cls.DeclaredAccessibility != Accessibility.Public
             && cls.DeclaredAccessibility != Accessibility.Internal)
             Error("ZUI007", "Invalid Worker Class",
                 $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', so it must be "
                 + "public or internal.");
+        else if (!cls.InstanceConstructors.Any(c => c.Parameters.Length == 0
+            && (c.DeclaredAccessibility == Accessibility.Public
+                || c.DeclaredAccessibility == Accessibility.Internal)))
+            Error("ZUI007", "Invalid Worker Class",
+                $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', so it must have "
+                + "a public or internal parameterless constructor.");
         else if (cls.ContainingNamespace.GetTypeMembers(info.ProxyTypeName).Length > 0)
             Error("ZUI007", "Invalid Worker Class",
                 $"Class '{cls.Name}' contains the [WorkerMethod] '{method.Name}', but the "
                 + $"generated type '{info.ProxyTypeName}' conflicts with an existing type.");
 
-        if (!method.IsStatic || method.IsGenericMethod)
+        if (method.IsStatic || method.IsGenericMethod)
             Error("ZUI008", "Invalid Worker Method",
-                $"[WorkerMethod] '{method.Name}' must be a static, non-generic method.");
+                $"[WorkerMethod] '{method.Name}' must be a non-static, non-generic method.  "
+                + "It is called on an object that lives in the worker.");
+        if (info.ProxyName == "CreateAsync" || info.ProxyName == "DisposeAsync")
+            Error("ZUI008", "Invalid Worker Method",
+                $"[WorkerMethod] '{method.Name}' would generate the method '{info.ProxyName}', "
+                + "which conflicts with a method of the generated proxy.  Please rename it.");
         if (method.DeclaredAccessibility != Accessibility.Public
             && method.DeclaredAccessibility != Accessibility.Internal)
             Error("ZUI008", "Invalid Worker Method",
@@ -317,14 +342,41 @@ internal static class ZuiEmitWorker
         if (first.Namespace != "")
             sb.Append($"namespace {first.Namespace};\r\n\r\n");
 
-        sb.Append($"// Calls the [WorkerMethod] methods of {first.ClassName} on a worker\r\n");
-        sb.Append($"{access} sealed class {first.ProxyTypeName}\r\n{{\r\n");
-        sb.AppendIndentedLine(1, "public global::ZurfurGui.Workers.Worker Worker { get; }");
+        sb.Append($"// Creates a {first.ClassName} in a worker and calls its [WorkerMethod] methods\r\n");
+        sb.Append($"{access} sealed class {first.ProxyTypeName} "
+            + ": global::System.IDisposable, global::System.IAsyncDisposable\r\n{\r\n");
+        sb.AppendIndentedLine(1,
+            "readonly global::ZurfurGui.Generated.ZuiRemoteConnection _remote;");
         sb.Append("\r\n");
         sb.AppendIndentedLine(1,
-            $"public {first.ProxyTypeName}(global::ZurfurGui.Workers.Worker worker)");
+            $"{first.ProxyTypeName}(global::ZurfurGui.Generated.ZuiRemoteConnection remote)");
+        sb.AppendIndentedLine(2, "=> _remote = remote;");
+        sb.Append("\r\n");
+        sb.AppendIndentedLine(1, "// The worker that holds the object");
+        sb.AppendIndentedLine(1,
+            "public global::ZurfurGui.Workers.Worker Worker => this._remote.Worker;");
+        sb.Append("\r\n");
+        sb.AppendIndentedLine(1, "// The id the worker assigned to the object");
+        sb.AppendIndentedLine(1, "public long Id => this._remote.Id;");
+        sb.Append("\r\n");
+        sb.AppendIndentedLine(1, $"// Creates a {first.ClassName} in the worker");
+        sb.AppendIndentedLine(1,
+            $"public static async global::System.Threading.Tasks.Task<{first.ProxyTypeName}> "
+            + "CreateAsync(");
+        sb.AppendIndentedLine(2, "global::ZurfurGui.Workers.Worker worker)");
         sb.AppendIndentedLine(2,
-            "=> Worker = worker ?? throw new global::System.ArgumentNullException(nameof(worker));");
+            "=> new(await global::ZurfurGui.Generated.ZuiRemoteConnection.CreateAsync(");
+        sb.AppendIndentedLine(3,
+            "worker ?? throw new global::System.ArgumentNullException(nameof(worker)),");
+        sb.AppendIndentedLine(3, $"\"{first.ConstructorId}\"));");
+        sb.Append("\r\n");
+        sb.AppendIndentedLine(1, "// Deletes the object in the worker without waiting for it");
+        sb.AppendIndentedLine(1, "public void Dispose() => this._remote.Dispose();");
+        sb.Append("\r\n");
+        sb.AppendIndentedLine(1, "// Deletes the object in the worker and waits for it to be disposed");
+        sb.AppendIndentedLine(1,
+            "public global::System.Threading.Tasks.ValueTask DisposeAsync() "
+            + "=> this._remote.DisposeAsync();");
         sb.Append("\r\n");
         foreach (var m in methods)
             EmitProxy(sb, m);
@@ -332,7 +384,7 @@ internal static class ZuiEmitWorker
         return sb.ToString();
     }
 
-    // Emits the proxy method that sends the call to the worker
+    // Emits the proxy method that sends the call to the object in the worker
     static void EmitProxy(StringBuilder sb, WorkerMethodInfo m)
     {
         var taskType = m.ResultType == null
@@ -342,14 +394,13 @@ internal static class ZuiEmitWorker
         var call = m.ResultType == null
             ? $"CallVoid<{argsType}>" : $"Call<{argsType}, {m.ResultType}>";
 
-        sb.AppendIndentedLine(1, $"// Calls {m.MethodName} on the worker");
+        sb.AppendIndentedLine(1, $"// Calls {m.MethodName} on the object in the worker");
         sb.AppendIndentedLine(1, $"public {taskType} {m.ProxyName}(");
         foreach (var p in m.Parameters)
             sb.AppendIndentedLine(2, $"{p.Type} @{p.Name},");
         sb.AppendIndentedLine(2,
             "global::System.Threading.CancellationToken cancellationToken = default)");
-        sb.AppendIndentedLine(2, $"=> {Runtime}.{call}(");
-        sb.AppendIndentedLine(3, "this.Worker,");
+        sb.AppendIndentedLine(2, $"=> this._remote.{call}(");
         sb.AppendIndentedLine(3, $"\"{m.Id}\",");
         sb.AppendIndentedLine(3, $"{ArgsValue(m)},");
         sb.AppendIndentedLine(3, "cancellationToken);");
@@ -374,23 +425,25 @@ internal static class ZuiEmitWorker
         return m.Parameters.Count < 2 ? $"new {ArgsType(m)}({names})" : $"({names})";
     }
 
-    // Emits the registration that decodes a request and runs the method on the worker.  Whatever
-    // the user wrote (sync or async, with or without a result), the handler returns a Task.
+    // Emits the registration that decodes a request and runs the method on the object in the
+    // worker.  Whatever the user wrote (sync or async, with or without a result), the handler
+    // returns a Task.
     static void EmitRegistration(StringBuilder sb, WorkerMethodInfo m)
     {
         var argsType = ArgsType(m);
         var register = m.ResultType == null
-            ? $"RegisterVoid<{argsType}>" : $"Register<{argsType}, {m.ResultType}>";
+            ? $"RegisterVoidMethod<{m.QualifiedClass}, {argsType}>"
+            : $"RegisterMethod<{m.QualifiedClass}, {argsType}, {m.ResultType}>";
         var items = string.Join(", ", m.Parameters.Select((p, i) => $"args.Item{i + 1}"));
-        var call = $"{m.QualifiedClass}.{m.MethodName}({items})";
+        var call = $"obj.{m.MethodName}({items})";
 
         sb.AppendIndentedLine(2, $"{Runtime}.{register}(");
         sb.AppendIndentedLine(3, $"\"{m.Id}\",");
         if (m.ReturnsTask)
-            sb.AppendIndentedLine(3, $"args => {call});");
+            sb.AppendIndentedLine(3, $"(obj, args) => {call});");
         else if (m.ResultType == null)
         {
-            sb.AppendIndentedLine(3, "args =>");
+            sb.AppendIndentedLine(3, "(obj, args) =>");
             sb.AppendIndentedLine(3, "{");
             sb.AppendIndentedLine(4, $"{call};");
             sb.AppendIndentedLine(4, "return global::System.Threading.Tasks.Task.CompletedTask;");
@@ -398,6 +451,6 @@ internal static class ZuiEmitWorker
         }
         else
             sb.AppendIndentedLine(3,
-                $"args => global::System.Threading.Tasks.Task.FromResult({call}));");
+                $"(obj, args) => global::System.Threading.Tasks.Task.FromResult({call}));");
     }
 }

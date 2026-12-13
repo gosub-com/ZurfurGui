@@ -6,16 +6,19 @@ using ZurfurGui.Workers;
 namespace TestApp;
 
 /// <summary>
-/// Test methods that run on a worker.  Each method reports the thread it started and finished on
-/// so the test form can show whether calls run on the same thread, and whether a busy worker
-/// queues the next call.
+/// Test object that lives in a worker.  Each method reports the worker it ran on and how many
+/// calls this object has handled, so the test form can show that the state stays in the object
+/// and whether a busy worker queues the next call.  Disposing it logs on the worker thread.
 /// </summary>
-public static class WorkerTest
+public sealed class WorkerTest : IDisposable
 {
+    int _callCount;
+
     [WorkerMethod]
-    public static string MultiArgTest(string a, int b)
+    public string MultiArgTest(string a, int b)
     {
-        return $"a={a}, b={b}";
+        _callCount++;
+        return $"a={a}, b={b}, call={_callCount}";
     }
 
     /// <summary>
@@ -23,7 +26,7 @@ public static class WorkerTest
     /// exception type name reach the caller.
     /// </summary>
     [WorkerMethod]
-    public static string ThrowTest1()
+    public string ThrowTest1()
     {
         throw new WorkerTestAlphaException("ThrowTest1 message");
     }
@@ -33,7 +36,7 @@ public static class WorkerTest
     /// different exception type name than ThrowTest1.
     /// </summary>
     [WorkerMethod]
-    public static string ThrowTest2()
+    public string ThrowTest2()
     {
         throw new WorkerTestBetaException("ThrowTest2 message");
     }
@@ -42,8 +45,9 @@ public static class WorkerTest
     /// Synchronous method: keeps the worker busy for the given number of seconds.
     /// </summary>
     [WorkerMethod]
-    public static string Spin(int seconds)
+    public string Spin(int seconds)
     {
+        _callCount++;
         var number = 0;
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.ElapsedMilliseconds < seconds * 1000)
@@ -57,8 +61,9 @@ public static class WorkerTest
     /// Loops for the given number of seconds, yielding to the worker each time so it can run other calls.
     /// </summary>
     [WorkerMethod]
-    public static async Task<string> YieldAsync(int seconds)
+    public async Task<string> YieldAsync(int seconds)
     {
+        _callCount++;
         var number = 0;
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.ElapsedMilliseconds < seconds * 1000)
@@ -74,8 +79,9 @@ public static class WorkerTest
     /// Waits for the given number of seconds in 100 ms increments.
     /// </summary>
     [WorkerMethod]
-    public static async Task<string> Delay(int seconds)
+    public async Task<string> Delay(int seconds)
     {
+        _callCount++;
         var number = 0;
         var stopwatch = Stopwatch.StartNew();
         while (stopwatch.ElapsedMilliseconds < seconds * 1000)
@@ -87,25 +93,24 @@ public static class WorkerTest
     }
 
     /// <summary>
-    /// Returns this worker's GC collection counts and managed memory usage.
-    /// </summary>
-    [WorkerMethod]
-    public static string GetMemoryInfo()
-    {
-        return $"GC: {GC.CollectionCount(2)}, {GC.CollectionCount(1)}, "
-            + $"{GC.CollectionCount(0)}, Mem={GC.GetTotalMemory(false) / 1024 / 1024} MB";
-    }
-
-    /// <summary>
     /// Returns a custom MemoryPackable value to exercise worker serialization.
     /// </summary>
     [WorkerMethod]
-    public static WorkerPayload Echo(WorkerPayload payload) => payload;
+    public WorkerPayload Echo(WorkerPayload payload) => payload;
 
-    // Formats the worker name, threads, call number, and elapsed time
-    static string Describe(string method, int seconds, int number, Stopwatch stopwatch)
+    /// <summary>
+    /// Runs on the worker when the object is deleted.  Logs to the debugger so the worker thread
+    /// and the time of the disposal can be checked.
+    /// </summary>
+    public void Dispose()
     {
-        return $"{Worker.CurrentName}.{method}({seconds}), "
+        Debug.WriteLine($"WorkerTest disposed on {Worker.CurrentName} after {_callCount} calls");
+    }
+
+    // Formats the worker name, call number, loop count, and elapsed time
+    string Describe(string method, int seconds, int number, Stopwatch stopwatch)
+    {
+        return $"{Worker.CurrentName}.{method}({seconds}), call={_callCount}, "
             + $"counts={number} in {stopwatch.ElapsedMilliseconds} ms";
     }
 }

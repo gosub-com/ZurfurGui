@@ -17,6 +17,7 @@ internal sealed class ThreadWorker : OsWorker
     readonly HashSet<TaskCompletionSource<byte[]>> _pending = new();
     readonly Thread _thread;
     readonly string _name;
+    readonly WorkerHost _host = new();  // Only touched from the worker thread
     volatile bool _closed;
 
     /// <summary>
@@ -78,7 +79,7 @@ internal sealed class ThreadWorker : OsWorker
     {
         try
         {
-            tcs.TrySetResult(await WorkerHost.Dispatch(id, request));
+            tcs.TrySetResult(await _host.Dispatch(id, request));
         }
         catch (Exception e)
         {

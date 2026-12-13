@@ -12,6 +12,8 @@ namespace ZurfurGui.Browser;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static partial class WorkerEntry
 {
+    // Each web worker is its own runtime, so this static is one host per worker
+    static readonly WorkerHost s_host = new();
     static readonly Dictionary<int, byte[]> s_results = new();
     static int s_nextResult = 1;
 
@@ -26,7 +28,7 @@ public static partial class WorkerEntry
     public static async Task<int> Dispatch(string id, byte[] args)
     {
         var handle = s_nextResult++;
-        s_results[handle] = await WorkerHost.Dispatch(id, args);
+        s_results[handle] = await s_host.Dispatch(id, args);
         return handle;
     }
 

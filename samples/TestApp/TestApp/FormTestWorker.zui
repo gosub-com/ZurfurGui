@@ -14,23 +14,54 @@
                     $layout: "Column",
                     $content: [
                         {
-                            $name: "buttonNewWorker",
-                            $controller: "Button",
-                            text: "New Worker"
+                            $layout: "Row",
+                            $content: [
+                                {
+                                    $name: "buttonNewWorker",
+                                    $controller: "Button",
+                                    text: "New Worker"
+                                },
+                                {
+                                    $name: "buttonDeleteWorker",
+                                    $controller: "Button",
+                                    text: "Delete Worker"
+                                }
+                            ]
                         },
                         {
-                            $name: "buttonDeleteWorker",
-                            $controller: "Button",
-                            text: "Delete Worker"
+                            $name: "listWorkers",
+                            $controller: "ListBox<ListBoxItemText>",
+                            $sizeRequest: "width:350,height:120",
+                            selectionMode: "single"
                         }
                     ]
                 },
                 {
-                    $name: "listWorkers",
-                    $controller: "ListBox<ListBoxItemText>",
-                    $sizeRequest: "width:300,height:120",
-                    selectionMode: "single",
-                    $margin: "left:12"
+                    $layout: "Column",
+                    $margin: "left:12",
+                    $content: [
+                        {
+                            $layout: "Row",
+                            $content: [
+                                {
+                                    $name: "buttonCreateObject",
+                                    $controller: "Button",
+                                    text: "Create Object"
+                                },
+                                {
+                                    $name: "buttonDeleteObject",
+                                    $controller: "Button",
+                                    text: "Delete Object"
+                                }
+                            ]
+                        },
+                        {
+                            $name: "listObjects",
+                            $controller: "ListBox<ListBoxItemText>",
+                            $sizeRequest: "width:290,height:120",
+                            selectionMode: "single"
+                        }
+                    ]
                 }
             ]
         },

@@ -2,21 +2,29 @@
 
 ## Overview
 
-A worker runs code in the background so the GUI stays responsive. An application creates a worker
-explicitly, then calls static methods marked with `[WorkerMethod]` on it through a generated
-`<Class>Proxy` type, as if the worker were a library. Workers look the same on every platform:
+A worker runs code in the background so the GUI stays responsive. You write an ordinary class,
+create an instance of it inside a worker, and call its methods marked with `[WorkerMethod]`
+through a generated `<Class>Proxy` type. The object lives in the worker and keeps its state
+there. Workers look the same on every platform:
 
 ```csharp
-public static class Hasher
+public sealed class Hasher : IDisposable        // IDisposable or IAsyncDisposable, optional
 {
+    int mCount;                                  // state that lives in the worker
+
     [WorkerMethod]
-    public static string Hash(string text) { ... }          // or async Task<string>
+    public string Hash(string text) { mCount++; ... }    // or async Task<string>
+
+    public void Dispose() { ... }                // runs on the worker when the object is deleted
 }
 
 await using var worker = await Worker.CreateAsync("hasher");
-var hasher = new HasherProxy(worker);                        // generated
+await using var hasher = await HasherProxy.CreateAsync(worker);    // generated
 var hash = await hasher.HashAsync("hello");
+var info = await worker.GetInfoAsync();                            // info.ObjectCount == 1
 ```
+
+There are no static worker methods. A singleton is an object that is created once.
 
 Rules the caller can rely on:
 
@@ -26,24 +34,58 @@ Rules the caller can rely on:
   later calls wait their turn. An asynchronous method lets other calls run while it is awaiting.
 - All calls on a worker run on the same thread (Windows) or in the same web worker (browser).
 - A worker is only created by `Worker.CreateAsync`. The generated code never creates one, because
-  each browser worker is a complete .NET runtime. Call `DisposeAsync` to stop it.
-- A failure inside the method is thrown to the caller as a `WorkerException`. Calls still pending
-  when the worker is disposed also fail with a `WorkerException`, and a call made after
-  `DisposeAsync` throws `ObjectDisposedException`.
+  each browser worker is a complete .NET runtime.
+- `HasherProxy.CreateAsync(worker)` creates the object inside the worker and completes when its
+  constructor has run. The proxy has a `Worker` property and an `Id` property, the `long` the
+  worker assigned to the object. Ids start at 1 for each worker and are not unique across
+  workers. Only data crosses the boundary: you can't get the `Hasher` itself, only call its
+  methods.
+- A failure inside the method (or the constructor) is thrown to the caller as a `WorkerException`.
+- Only the proxy that created an object can reach it, so an object can never be used on the wrong
+  worker. Each worker has its own objects, on every platform.
+- `Worker.GetInfoAsync()` returns a `WorkerInfo` with the worker's name, its `ObjectCount`,
+  memory in use, and garbage collection counts. Use it to check that objects are deleted.
+
+## Deleting objects and workers
+
+Nothing deletes an object for you, so a forgotten `DisposeAsync` keeps it alive until its worker
+is gone.
+
+- `await proxy.DisposeAsync()` deletes the object. If the class implements `IAsyncDisposable`
+  (preferred) or `IDisposable`, that runs on the worker first, and the task completes when it has
+  finished. A `Dispose` that throws is reported as a `WorkerException`.
+- `proxy.Dispose()` deletes the object without waiting. It returns at once and the worker
+  disposes the object later. A failure of that later disposal is not reported.
+- Both can be called more than once. `await using` picks `DisposeAsync` and `using` picks
+  `Dispose`.
+- `await worker.DisposeAsync()` disposes all the objects that are left, waits for that, and then
+  stops the worker. The worker is stopped even if an object's `Dispose` throws, and the failure
+  is thrown as a `WorkerException`. It waits for the worker to get to the request, so it can
+  wait as long as the worker is busy.
+- `worker.Dispose()` stops the worker at once and does not run the objects' `Dispose` methods
+  (their memory goes with the worker). Use it for a worker that is stuck, even one whose
+  `DisposeAsync` is still waiting (that call then throws a `WorkerException`). Calling both is
+  fine.
+- Disposing an object or a worker cancels the calls that are pending on it at once: they throw
+  `OperationCanceledException`. A call made afterward throws `ObjectDisposedException`. Deleting an
+  object after its worker was disposed does nothing.
 
 ## Declaring worker methods
 
-- The containing class must be a top-level, non-generic, `public` or `internal` class. It does not
-  need to be `partial` or `static`, because the generator adds a separate class and leaves yours
-  alone.
-- The method must be `static`, non-generic, not overloaded, and `public` or `internal`.
+- The containing class must be a top-level, non-generic, non-static, non-abstract class that is
+  `public` or `internal`, and it needs a `public` or `internal` parameterless constructor (the
+  implicit one counts). It does not need to be `partial`, because the generator adds a separate
+  class and leaves yours alone. A class with no `[WorkerMethod]` methods gets no proxy and can't be
+  created in a worker.
+- The method must be an instance method, non-generic, not overloaded, and `public` or `internal`.
 - The generated class is named by adding `Proxy` to the class name (`Hasher` gives `HasherProxy`)
   and is in the same namespace. It is `public` when your class is `public`, and `internal`
   otherwise. It is an error if a type with that name already exists.
 - Each generated method is named by adding `Async` to the method name, so `Hash` becomes
   `HashAsync`, because every call is asynchronous. A name that already ends in `Async` is kept as
   it is. Two worker methods in one class can't produce the same generated name, so `Hash` and
-  `HashAsync` together are an error.
+  `HashAsync` together are an error. The names `CreateAsync` and `DisposeAsync` belong to the
+  proxy, so a worker method can't generate them.
 - Parameters and results can use MemoryPack built-in types, including primitives, enums, unmanaged
   structs, arrays, and supported standard collections. Custom types can be used when decorated with
   `[MemoryPackable]`. Types nested in collections must also be supported. `ref`, `out`, and `in` are
@@ -64,116 +106,28 @@ public partial class HashRequest
 }
 ```
 
-`new HasherProxy(worker)` sends nothing to the worker. It is a typed wrapper around the `Worker`
-that groups the methods of one class, so you can create as many as you like, and its `Worker`
-property returns the worker. Each generated method takes the same parameters as the original plus
-an optional `CancellationToken`.
+Each generated method takes the same parameters as the original plus an optional
+`CancellationToken`. The proxy is a handle to one object. Create as many objects as you like in a
+worker, each with its own proxy and its own state.
 
 ## Cancellation
 
-Cancelling the token makes the caller stop waiting and throw `OperationCanceledException`. The
-worker is not interrupted. It keeps running the method and the result is ignored. A call that was
-already queued behind a long method still runs later.
-
-## Objects with state
-
-Only static methods can be called on a worker, so there are no remote objects built in. To get an
-object with memory that lives in a worker, use a handle table. The object is an ordinary class that
-only the worker ever touches. A static dictionary in the worker class maps an `int` handle to each
-instance. The caller holds only the handle, which passes through the worker codec like any other
-integer. A small caller-side class wraps the handle so it looks like an object, and its
-`DisposeAsync` releases the instance in the worker.
-
-```csharp
-// Worker side. Counter is a normal class and never leaves the worker.
-sealed class Counter { public int Value; }
-
-public static class CounterWorker
-{
-    static readonly Dictionary<int, Counter> sObjects = new();
-    static int sNextHandle;
-
-    [WorkerMethod]
-    public static int Create(int start)
-    {
-        var handle = ++sNextHandle;
-        sObjects[handle] = new Counter { Value = start };
-        return handle;
-    }
-
-    [WorkerMethod]
-    public static int Add(int handle, int amount) => sObjects[handle].Value += amount;
-
-    [WorkerMethod]
-    public static void Destroy(int handle) => sObjects.Remove(handle);
-}
-
-// Caller side. A thin facade over the generated CounterWorkerProxy.
-public sealed class RemoteCounter : IAsyncDisposable
-{
-    readonly CounterWorkerProxy mRemote;
-    readonly int mHandle;
-
-    RemoteCounter(CounterWorkerProxy remote, int handle) { mRemote = remote; mHandle = handle; }
-
-    public Worker Worker => mRemote.Worker;
-
-    public static async Task<RemoteCounter> CreateAsync(Worker worker, int start)
-    {
-        var remote = new CounterWorkerProxy(worker);
-        return new(remote, await remote.CreateAsync(start));
-    }
-
-    public Task<int> AddAsync(int amount) => mRemote.AddAsync(mHandle, amount);
-
-    public ValueTask DisposeAsync() => new(mRemote.DestroyAsync(mHandle));
-}
-
-// Usage
-await using var worker = await Worker.CreateAsync("counter");
-await using var counter = await RemoteCounter.CreateAsync(worker, 5);
-var total = await counter.AddAsync(3);
-```
-
-Why this works:
-
-- All calls on a worker run one at a time on its single thread, so the objects never need locks.
-- The table is a static field. That is how the worker keeps memory between calls, and it is the
-  only kind of static that a worker method should rely on (see the known gaps below).
-- Dispose is explicit. Nothing releases the instance automatically, so a forgotten `DisposeAsync`
-  keeps the object alive until its worker is gone.
-
-Rules and pitfalls:
-
-- **Only data crosses the boundary.** A worker method can't return the `Counter` itself, only a
-  handle or the supported types. Put any rich result into primitives, strings, or arrays.
-- **Use the right worker.** A handle is only meaningful in the worker that created it. In the
-  browser, using it on another worker fails with a key-not-found error because each worker has its
-  own statics. On Windows statics are shared, so the mistake can silently run on the wrong thread.
-  The caller-side class should hold its `Worker` (as `RemoteCounter` does) so it can't be mixed up.
-  To check it in the worker, store `Worker.CurrentName` with each instance when creating it, throw
-  if it differs on later calls, and give each worker a unique name.
-- **Make handles unique across the application.** Use a counter that only goes up (as above) so a
-  stale handle never reaches a different object.
-- **Disposing the worker discards its objects in the browser**, but on Windows the shared static
-  table keeps them. Call `Destroy` for each object first.
-- **Never use the object outside the worker.** Create it, call it, and dispose it only through
-  worker methods, and keep it in a static field of the worker class where nothing else can reach
-  it.
-
-This is the same model Blazor uses for its own interop. `DotNetObjectReference<T>` pins a .NET
-object and gives JavaScript an opaque id. `IJSObjectReference` gives .NET an id for a JavaScript
-object. Both are disposed explicitly, and neither crosses a runtime boundary as a real object. The
-stock .NET worker sample exposes only static `[JSExport]` methods, so it has nothing better to
-copy. A generator could produce this pattern for the user (see Future improvements).
+Cancelling the token passed to a call makes the caller stop waiting and throw
+`OperationCanceledException`. The worker is not interrupted. It keeps running the method and the
+result is ignored. A call that was already queued behind a long method still runs later. Disposing
+the object or worker cancels pending calls in the same way (see above). Nothing is sent to the
+worker, so work that is already running there finishes and its result is dropped.
 
 ## Platform differences and known gaps
 
 - **Static data.** A browser worker is a separate .NET runtime, so every static field is duplicated
   per worker and per the main application. On Windows a worker is a thread in the same process, so
   statics are shared. A method that depends on statics behaves differently on the two platforms and
-  is not thread safe on Windows. The generator does not detect this. Worker methods should use only
-  their parameters.
+  is not thread safe on Windows. The generator does not detect this. Keep per-worker state in the
+  remote object itself, which belongs to one worker on every platform. If you need a static, use
+  thread local storage (`[ThreadStatic]` or `ThreadLocal<T>`) so each worker gets its own on both
+  platforms, and initialize it lazily because a `[ThreadStatic]` initializer runs only for the
+  first thread.
 - **Memory sharing.** Arguments and results are copied through the worker codec on every
   platform, so a worker never sees or changes a caller's array, and the caller never sees the
   worker's. Dictionary comparers are not preserved.
@@ -181,7 +135,17 @@ copy. A generator could produce this pattern for the user (see Future improvemen
   worker method. A browser worker has no canvas.
 - **Cost.** Each browser worker downloads and boots its own .NET runtime, which takes a few hundred
   milliseconds. Create few workers, and keep them.
-- **Cancellation** only abandons the wait (see above).
+- **Cancellation** only abandons the wait (see above). It doesn't reach the worker, and a
+  `CreateAsync` call can't be cancelled.
+- **Deleting doesn't wait for running calls.** An asynchronous method that is awaiting when its
+  object is deleted continues against a disposed object, because the worker runs other requests
+  while it awaits. Its caller has already been cancelled. A synchronous method that is already
+  running finishes before the delete runs.
+- **Disposing a worker** with `DisposeAsync` waits for the worker to get to the request, so it can
+  wait forever on a worker that is stuck. Use `Dispose` for that.
+- **`proxy.Dispose()`** doesn't wait and doesn't report a failure of the object's `Dispose`.
+- **No constructor parameters.** The object is created with its parameterless constructor. Send
+  the starting data in a call after `CreateAsync`.
 - **Browser worker boot.** The worker runs the application's `Main` with the arguments
   `--zurfur-worker <name>`. `Main` must call `ZurfurMain.InitializeWorkers()` and then
   `BrowserStart.Start` and do nothing heavy.
@@ -229,11 +193,13 @@ public static partial class ZurfurMain
 A call goes through the same steps on every platform. Only the middle step is platform specific:
 
 1. A generated `<Class>Proxy` method passes its parameters, as a tuple, to
-   `ZuiWorkerRuntime.Call` or `CallVoid`. They serialize the tuple with `MemoryPackSerializer`.
+   `ZuiRemoteConnection.Call` or `CallVoid`, which forwards them with the object id to
+   `ZuiWorkerRuntime.Call` or `CallVoid`. They serialize `(id, tuple)` with `MemoryPackSerializer`.
 2. `ZuiWorkerRuntime` passes the method id and request bytes to `OsWorker.SendAsync`. This is the
    only platform-specific step.
-3. On the worker's own thread or runtime, `WorkerHost.Dispatch` finds the registered method. Its
-   generated registration receives the deserialized tuple and calls the method.
+3. On the worker's own thread or runtime, that worker's `WorkerHost` instance dispatches. It finds
+   the registered handler, which looks up the object by id in the instance and calls the method
+   on it with the deserialized tuple.
 4. The worker serializes the result (if any) with MemoryPack and returns the bytes behind a
    status byte. `ZuiWorkerRuntime.Call` reads the status and deserializes the result.
 
@@ -242,6 +208,12 @@ browser. A method that throws does not fail the platform call. `WorkerHost.Dispa
 one place and returns a failure response holding the exception's message and `Type.FullName`
 (`ExceptionType`). `WorkerHost.Unwrap`, called by `ZuiWorkerRuntime`, turns that back into a
 `WorkerException` on the caller side. The platforms never look inside the bytes.
+
+Each worker has its own `WorkerHost` instance, which holds that worker's objects: a dictionary of
+`long` id to object, with ids counted up from 1. On Windows `ThreadWorker` owns one. In the browser
+`WorkerEntry` has one static `WorkerHost`, which is per web worker because each web worker is its
+own runtime. The handler registry (method id to handler) is static and shared, since it is only
+code.
 
 `Worker` (public) holds an internal `OsWorker`. `Worker.PlatformFactory` creates it. It throws until
 the platform start function replaces it: `WinStart.Start` sets it to `ThreadWorker.Create` and
@@ -258,26 +230,32 @@ is not a normal result: it becomes a failure response (status 1); see Platform a
 #### Call path
 
 1. **User code - caller side:** The caller invokes the generated proxy
-   `worker.MultiArgTestAsync("hello", 3)`.
+   `proxy.MultiArgTestAsync("hello", 3)`.
 2. **Generated code - caller side:** The proxy packs the parameters into the tuple `("hello", 3)`
-   and calls `ZuiWorkerRuntime.Call<(string, int), string>(this.Worker, methodId, args,
-   cancellationToken)`. Here `args` names the tuple argument; generated code may pass the tuple
-   expression directly rather than store it in a local. The method id identifies
-   `TestApp.WorkerTest.MultiArgTest`. The generated proxy does not serialize the parameters itself.
-3. **Common library - caller side:** `ZuiWorkerRuntime.Call<(string, int), string>` calls its
-   internal `Send` function. `Send` MemoryPack-serializes the tuple into request bytes, then calls
-   `worker.Os.SendAsync(methodId, requestBytes)`.
+   and calls `this._remote.Call<(string, int), string>(methodId, args, cancellationToken)`. Here
+   `args` names the tuple argument; generated code may pass the tuple expression directly. The
+   method id identifies `TestApp.WorkerTest.MultiArgTest`. The generated proxy does not serialize
+   the parameters itself.
+3. **Common library - caller side:** `ZuiRemoteConnection.Call` calls
+   `ZuiWorkerRuntime.Call<(long, (string, int)), string>` with the worker, the method id, the
+   tuple `(Id, args)`, the caller's token, and the connection's token. That calls its internal
+   `Send` function. `Send` throws
+   `ObjectDisposedException` if the object or worker is already disposed. Otherwise it
+   MemoryPack-serializes `(id, tuple)` into request bytes, then calls
+   `worker.Os.SendAsync(methodId, requestBytes)`. It waits with the caller's token linked to the
+   object's and the worker's, so deleting either cancels the wait.
 4. **Platform:** Windows `ThreadWorker.SendAsync` queues the method id and request bytes on its
    worker thread. In the browser, `BrowserWorker.SendAsync` calls `WorkerInterop.CallWorker`,
    which invokes `ZurfurGui.callWorker` through JS interop. JavaScript sends the id and bytes to
    the web worker with `postMessage`.
 5. **Common library - worker side:** Before the call, generated startup registration has placed a
-   handler for the method id in `WorkerHost`. `WorkerHost.Dispatch` looks up that handler and
-   invokes it with the request bytes.
-6. **Common library - worker side, registered handler:** `ZuiWorkerRuntime.Register` creates the
-   byte handler stored in `WorkerHost`. When invoked, it MemoryPack-deserializes the request bytes
-   into the argument tuple and passes the tuple to the generated registration lambda.
-7. **Generated code - worker side:** The generated lambda calls the user's static method,
+   handler for the method id in `WorkerHost`. This worker's `WorkerHost.Dispatch` looks up that
+   handler and invokes it with the host and the request bytes.
+6. **Common library - worker side, registered handler:** `ZuiWorkerRuntime.RegisterMethod` creates
+   the byte handler stored in `WorkerHost`. When invoked, it MemoryPack-deserializes the request
+   bytes into `(id, tuple)`, gets the object with `host.Get<T>(id)`, and passes the object and
+   the tuple to the generated registration lambda. An unknown id fails with a clear error.
+7. **Generated code - worker side:** The generated lambda calls the method on the object,
    supplying the tuple items as separate arguments: `args.Item1` is the first parameter and
    `args.Item2` is the second. The generator emits this registration into
    `ZurfurMain.InitializeWorkers`.
@@ -288,7 +266,7 @@ is not a normal result: it becomes a failure response (status 1); see Platform a
 9. **User code and generated code - worker side:** The method produces its result. For a
    synchronous method, the generated lambda wraps the result in `Task.FromResult`. For an
    asynchronous method, the generated lambda calls the method and returns its `Task`; the handler
-   created by `ZuiWorkerRuntime.Register` awaits that task before proceeding. If the method throws,
+   created by `ZuiWorkerRuntime.RegisterMethod` awaits that task before proceeding. If the method throws,
    the handler's task faults instead of producing a result, and `WorkerHost.Dispatch` catches it
    in the next step.
 10. **Common library - worker side:** `WorkerHost.Dispatch` writes the response, a status byte
@@ -300,20 +278,31 @@ is not a normal result: it becomes a failure response (status 1); see Platform a
     parks them and returns a handle. Worker JavaScript retrieves them using
     `WorkerEntry.TakeResult` and posts them to the main thread. Main-thread JavaScript parks them
     under another handle, and `WorkerInterop.CallWorker` collects them through JS interop.
-12. **Common library - caller side:** `ZuiWorkerRuntime.Call<(string, int), string>` receives the
-    response bytes from `Send` and passes them to `WorkerHost.Unwrap`. On success `Unwrap` returns
-    the result bytes, which `Call` MemoryPack-deserializes as a string. On failure `Unwrap`
-    throws a `WorkerException` and no result is deserialized.
+12. **Common library - caller side:** `ZuiWorkerRuntime.Call<(long, (string, int)), string>` receives the
+    response bytes from `Send` and passes them to the static `WorkerHost.Unwrap`. On success
+    `Unwrap` returns the result bytes, which `Call` MemoryPack-deserializes as a string. On
+    failure `Unwrap` throws a `WorkerException` and no result is deserialized.
 13. **User code - caller side:** On success, awaiting the proxy returns the result. On failure,
     awaiting it throws the `WorkerException`, including the worker exception's message and
     original type name in its `ExceptionType` property.
 
 ### Wire format
 
-A request is the MemoryPack-encoded arguments tuple: a `ValueTuple` with one element per
-parameter in declaration order (a method has at most 8 parameters). A method with no parameters
-sends an empty `ValueTuple`, and one parameter is a `ValueTuple<T>`. The method id travels
-separately, not in the bytes.
+A request is the MemoryPack-encoded `(long, TArgs)`: the object id and the arguments tuple, a
+`ValueTuple` with one element per parameter in declaration order (a method has at most 8
+parameters). A method with no parameters sends an empty `ValueTuple`, and one parameter is a
+`ValueTuple<T>`. The method id travels separately, not in the bytes. The platform interface and
+the response format did not need to change for objects.
+
+The method id is `Namespace.Class.Method` for a method, `Namespace.Class..ctor` for creating an
+object (the request is empty and the response is the new `long` id), and one of the built-in ids
+below. Built-in ids start with `$` so they can't collide with a class name.
+
+| Id | Request | Response | Meaning |
+|----|---------|----------|---------|
+| `$delete` | `long` id | empty | Remove the object, then run its `DisposeAsync` or `Dispose`. |
+| `$info` | empty | `WorkerInfo` | The worker's name, object count, memory, and GC counts. |
+| `$disposeAll` | empty | empty | Delete every object. Fails if any `Dispose` threw. |
 
 A response is a status byte followed by the payload. Status 0 means success, and the payload is
 the MemoryPack-encoded result (empty for a void method). Status 1 means the method failed, and
@@ -332,7 +321,9 @@ On Windows a worker thread shares the process with the main thread, so the regis
 `MainApp` (through `InitializeControls`) are already there. A browser web worker is a separate
 runtime that only runs `Main`, so `Main` calls `InitializeWorkers()` before `BrowserStart.Start`.
 `WorkerHost` does no searching: an id that isn't registered fails the call with an error. The
-registration references each worker method directly, so the trimmer keeps it.
+registration references each constructor and method directly, so the trimmer keeps them. For each
+class it emits one `RegisterCreate` (which constructs the object and stores it in the host), then
+one `RegisterMethod` or `RegisterVoidMethod` per method.
 
 ### Windows
 
@@ -343,8 +334,10 @@ on the same thread after each `await`. The result task completes with
 `RunContinuationsAsynchronously`, so the caller's continuation never runs on the worker thread.
 `Task.Run` is never used. `Worker.IsWorkerThread` is checked in the `View` constructor.
 
-`DisposeAsync` completes the collection and fails pending calls. A method that is already running
-keeps going until it returns and its result is dropped. Work still queued is never run.
+`ThreadWorker.DisposeAsync` completes the collection and fails pending calls. A method that is
+already running keeps going until it returns and its result is dropped. Work still queued is
+never run. It does not dispose the objects: `Worker.DisposeAsync` sends `$disposeAll` first, and
+`Worker.Dispose` skips that and just calls this.
 
 ### Browser
 
@@ -364,18 +357,28 @@ the worker's JavaScript) calls `WorkerHost.Dispatch`. The JavaScript interop gen
 For each class with worker methods the generator emits one file, `<Namespace>.<Class>.Worker.g.cs`,
 with the proxy type. Your class is not touched.
 
-- `<Class>Proxy`, a `sealed` class with a `Worker` property, a constructor that takes the `Worker`
-  (and throws on null), and a method per worker method:
-  `<Method>Async(..., CancellationToken cancellationToken = default)`. Each calls
-  `ZuiWorkerRuntime.Call<TArgs, TResult>` or `CallVoid` with `this.Worker`. It is `public` or
-  `internal` to match the user's class.
+- `<Class>Proxy`, a `sealed` class (`public` or `internal` to match the user's class) with:
+  - a private constructor taking a `ZuiRemoteConnection`, which holds the `Worker`, the object
+    id, and a cancellation source that is cancelled when the object is deleted;
+  - `Worker` and `Id` properties;
+  - `static Task<<Class>Proxy> CreateAsync(Worker worker)`, which sends `<Class>..ctor`;
+  - `Dispose()` and `DisposeAsync()`, which delete the object;
+  - a method per worker method: `<Method>Async(..., CancellationToken cancellationToken =
+    default)`. Each calls `this._remote.Call<TArgs, TResult>` or `CallVoid`. The generated code
+    uses `this._remote` so a parameter named `_remote` can't hide the field.
+
+`ZuiRemoteConnection` is public, because generated code in other assemblies uses it, and hidden
+from IntelliSense. `DisposeAsync` cancels its source first, so pending calls end at once. It then
+sends `$delete`, and ignores `ObjectDisposedException` (the worker is already gone) and
+`OperationCanceledException`. `Dispose()` starts `DisposeAsync` and doesn't wait. Cancelling
+happens before its first `await`, so calls made after `Dispose()` returns already fail.
 
 The registration is in `ZurfurMain.g.cs` (emitted by `ZuiEmitMain`, using `EmitRegistrations` in
-`ZuiEmitWorker`), not in the worker file. `InitializeWorkers` registers each method with
-`ZuiWorkerRuntime` by calling the user's static method with its fully qualified name. The
-registered handler receives the arguments tuple and returns a `Task` whatever kind of method the
-user wrote. `ZurfurMain.g.cs` is generated when the project has any controls, themes, or
-`[WorkerMethod]` methods.
+`ZuiEmitWorker`), not in the worker file. `InitializeWorkers` registers the class constructor and
+each method with `ZuiWorkerRuntime` using lambdas that call the user's code by fully qualified
+name. The registered handler receives the object and the arguments tuple and returns a `Task`
+whatever kind of method the user wrote. `ZurfurMain.g.cs` is generated when the project has any
+controls, themes, or `[WorkerMethod]` methods.
 
 The generated code has no locals, so nothing can conflict with method parameters. A parameter
 named `cancellationToken` is reported (`ZUI008`), as is a method with more than 8 parameters.
@@ -386,11 +389,14 @@ See [Code generation](code-generation.md) for the diagnostics (`ZUI007` to `ZUI0
 
 Paths are relative to `src/`.
 
-- `ZurfurGui/Workers/Worker.cs`, `WorkerMethodAttribute.cs`, `WorkerException.cs`: public API.
-- `ZurfurGui/Workers/WorkerHost.cs`: the registry and dispatch. The same on every platform.
+- `ZurfurGui/Workers/Worker.cs`, `WorkerMethodAttribute.cs`, `WorkerException.cs`,
+  `WorkerInfo.cs`: public API.
+- `ZurfurGui/Workers/WorkerHost.cs`: the handler registry, one instance per worker holding its
+  objects, and dispatch. The same on every platform.
 - `ZurfurGui/Platform/OsWorker.cs`: the platform interface (`SendAsync` and `DisposeAsync`).
-- `ZurfurGui/Generated/ZuiWorkerRuntime.cs`: the calls and MemoryPack serialization used by
-  generated code.
+- `ZurfurGui/Generated/ZuiWorkerRuntime.cs`: the calls, registration, and MemoryPack
+  serialization used by generated code.
+- `ZurfurGui/Generated/ZuiRemoteConnection.cs`: the object handle held by each generated proxy.
 - `ZurfurGui.Windows/Workers/ThreadWorker.cs`: the Windows implementation.
 - `ZurfurGui.Browser/Workers`: `BrowserWorker`, `WorkerInterop`, and `WorkerEntry`.
 - `ZurfurGui.Browser/BrowserStart.js`: the worker boot script and message handling.
@@ -413,18 +419,39 @@ These were discussed and agreed during design. Read them before changing the app
   Every framework project already has a `ZurfurMain`, so the generator requires one.
 - **Workers are explicit.** Creating a browser worker is expensive, so the generator never starts
   one and an application with worker methods but no `Worker.CreateAsync` call creates none.
+- **Remote objects, not static methods.** The first version only called static methods on a worker,
+  and stateful objects needed a hand-written handle table. Now the object is created in the
+  worker and the caller holds a proxy with its id. This gives each object its own state, a
+  `Dispose` that runs on the worker, and no static state to share between workers. A static
+  method is an error (`ZUI008`), because it would belong to no object. A singleton is one object.
 - **A generated `<Class>Proxy`, not extension methods on `Worker`.** The first version put
   `worker.HashAsync(x)` on `Worker` itself, so every method of every class showed up on every
-  worker, although each is really a static function of one class run on a worker. Now
-  `new HasherProxy(worker).HashAsync(x)` lists only that class's methods. The proxy type is a
-  separate class, so the user's class needs no `partial` or `static`, and the parameter name
-  `worker` is no longer reserved. The `Async` suffix is added because every call is asynchronous,
-  and is not doubled when the name already has it. Static methods taking the worker
-  (`Hasher.HashAsync(worker, x)`) were rejected because a remote object needs a handle, so objects
-  would have needed a second, different call shape.
-- **The proxy type does nothing on the worker.** `new <Class>Proxy(worker)` only stores the
-  worker. Creating one costs nothing, and there is no state to dispose. The same shape is what a
-  generated remote object would extend (see Future improvements).
+  worker. Now `await HasherProxy.CreateAsync(worker)` returns a proxy that lists only that class's
+  methods. The proxy type is a separate class, so the user's class needs no `partial`, and the
+  parameter name `worker` is no longer reserved. The `Async` suffix is added because every call is
+  asynchronous, and is not doubled when the name already has it. A class must have a parameterless
+  constructor (`ZUI007`), because the worker creates it without arguments.
+- **The id travels in the request, not the platform interface.** The request is `(long, TArgs)`,
+  so `OsWorker`, `BrowserStart.js`, `WorkerInterop`, and the response format didn't change.
+  Built-in operations (`$delete`, `$info`, `$disposeAll`) are ordinary handlers with ids that
+  can't collide with a class name.
+- **One `WorkerHost` per worker.** Handlers are static code, but objects belong to a worker, so
+  they are in an instance that `ThreadWorker` or `WorkerEntry` owns. That is how Windows, where a
+  worker is a thread in the same process, gets the browser's isolation for free, and an id from
+  one worker never reaches an object in another.
+- **Deleting cancels locally.** Each proxy has a cancellation source that its calls link to.
+  Deleting the object (or disposing the worker) cancels them at once with
+  `OperationCanceledException`, then later calls throw `ObjectDisposedException`. The worker is
+  not told to stop anything, which keeps the platforms unchanged. A deleted object's `Dispose`
+  runs after any synchronous call already running, because the worker takes one request at a
+  time.
+- **`Dispose()` is fire and forget, `DisposeAsync()` is graceful.** The proxy and the worker both
+  have the two forms. `Worker.Dispose()` is the escape hatch for a stuck worker. It stops the
+  worker without running object disposals, which is why `Worker.DisposeAsync()` sends
+  `$disposeAll` first and then stops the worker in a `finally`, even if a disposal throws.
+- **Delete removes first.** `WorkerHost.RemoveAsync` removes the object from the dictionary before
+  calling its `Dispose`, so a failing or re-entrant `Dispose` can't leave it reachable or run
+  twice, and deleting twice is harmless.
 - **Why not `Task.Run` on Windows.** It would run every call on a different pool thread, so a
   worker would not be a single thread. `ThreadWorker` has one thread and a queue so Windows matches
   the browser, where a worker is one runtime that handles one request at a time.
@@ -448,98 +475,39 @@ These were discussed and agreed during design. Read them before changing the app
 - **Type checking follows MemoryPack support.** The generator accepts MemoryPack built-in types and
   custom types with `[MemoryPackable]`. MemoryPack's source generator reports invalid annotated
   declarations; there is no separate hand-written codec.
-- **Static methods only, objects by handle.** Keeping the generator simple was the first goal, so
-  there are no generated remote objects. Stateful objects are a hand-written handle table (see
-  Objects with state), and a generated version is described under Future improvements. The
-  `<Class>Proxy` naming and shape leave room for it.
 - **Names and ids.** A method's wire id is `Namespace.Class.Method`, which is why overloads and
   generics are errors.
-- **Cancellation** is `Task.WaitAsync(token)` in `ZuiWorkerRuntime.Call`, so it is the same on both
+- **Cancellation** is `Task.WaitAsync(token)` in `ZuiWorkerRuntime.Send`, so it is the same on both
   platforms and needs nothing in the worker.
 
 ## Verification status
 
-All testing so far was manual. There are no automated tests yet.
+The Windows path was checked by hand with a throwaway console program (since deleted) that ran
+`ThreadWorker` through `Worker.PlatformFactory`. It passed these checks:
 
-Verified in headless Edge with a Debug build (the TestApp browser project, dev server):
+- Ids start at 1 for each worker, and state is per object.
+- `GetInfoAsync().ObjectCount` follows creation and deletion.
+- Deleting cancels a pending call at once, and a deleted object can be collected.
+- `Dispose` and `DisposeAsync` of the object run on the worker thread.
+- A call after delete or after the worker is disposed throws `ObjectDisposedException`, and
+  deleting twice is fine.
+- `proxy.Dispose()` returns at once and the worker disposes the object later.
+- A throwing constructor gives a `WorkerException` and leaves the count unchanged.
+- `Worker.DisposeAsync` disposes the remaining objects and still stops the worker when one
+  `Dispose` throws. `Worker.Dispose` stops a spinning worker at once.
+- A caller's token cancels the wait and leaves the object usable.
 
-- A Blob-URL module worker boots .NET with `dotnet.create` and `runMain`, and stays callable after
-  `Main` returns. A worker takes about 300 ms to be ready.
-- A sync method blocks the worker and queues the next call. Async calls interleave.
-- Statics persist within a worker and are separate between workers.
-- Errors (a thrown exception, an unregistered id), a 1 MB `byte[]` round trip, dispose, and
-  cancellation all behave as described above.
-- The hot reload settings warning in the worker's console ("Unable to read Hot Reload browser tools
-  settings ... Failed to parse URL") is harmless and appears only in development.
+The generator's `ZUI007` and `ZUI008` errors were checked with a second throwaway project (static
+method, static or abstract class, no accessible parameterless constructor, and the reserved names).
 
-Verified on Windows with a throwaway console test (after the byte pipe change): sync, async, and
-void methods, arrays, lists and dictionaries (copied, not shared), a thrown exception (sync and
-async) becoming a `WorkerException` with the worker still alive, one thread for all calls including
-after an `await`, `Worker.CurrentName`, cancellation, dispose with a pending call, and a call after
-dispose. After the `BlockingCollection` change, a smaller rerun again passed: async and sync
-results, one thread across an `await`, an async call interleaving with a sync call, a sync call
-blocking the next one, cancellation, dispose failing both a running and a queued call, a call
-after dispose, and a second dispose.
+Not done:
 
-Verified in headless Edge with an earlier registration mechanism (since replaced by
-`ZurfurMain.InitializeWorkers`, which is not yet re-verified in the browser), by calling the
-worker's JavaScript functions directly: a sync and an async method return the expected response,
-statics persist between calls, and an unregistered id and malformed arguments report an error.
-
-Verified after the tuple and exception simplification (one-shot
-`MemoryPackSerializer`): on Windows, a throwaway console test passed for string, int, and custom
-type arguments, an 8 parameter method, a void method, a method with no parameters, a list result,
-a thrown exception (sync and async) as a `WorkerException` with the method's message, an unregistered
-id, and cancellation. In headless Edge (Debug build), an unregistered id and malformed arguments
-reported just the exception message (no stack trace), and a `(string, int)` request and an empty
-request ran on a worker. A published (AOT) browser build is still not verified, and the tuple
-formatters are created by reflection there.
-
-Verified after the response status byte change: on Windows, a throwaway console test through the
-real `ThreadWorker` passed for string, array, and void results, a sync and an async throw, an
-unregistered id, a throwing void method, a working call after the failures, and a call after
-dispose. In headless Edge, calling the worker's JavaScript directly returned status 1 with the
-type name and message for a thrown exception and for an unregistered id, and status 0 for a
-successful method.
-
-Verified after the `<Class>Proxy` change: on Windows, a smaller rerun passed through a
-`WorkerTestProxy` (the worker property, a null worker rejected, async and sync results, two
-remotes sharing one worker, interleaving, cancellation, dispose, and a call after dispose). In
-headless Edge the same registration and error checks passed. A throwaway project checked the
-generator diagnostics: a non-static, non-partial, internal
-class works, a parameter named `worker` works, a method already ending in `Async` keeps its name,
-and each of these gives the expected error: `Foo` with `FooAsync`, a private method, an existing
-`<Class>Proxy` type, a `cancellationToken` parameter, a nested class, and an instance method.
-
-To repeat that check without a test framework: start the dev server with
-`dotnet run --project samples\TestApp\TestApp.Browser --no-launch-profile --urls http://localhost:52209`,
-start Edge with `msedge --headless=new --remote-debugging-port=9222 http://localhost:52209`,
-and drive it over the Chrome DevTools Protocol (a PowerShell `ClientWebSocket` works) with
-`Runtime.evaluate`. Call `ZurfurGui.createWorker(name)`, then `ZurfurGui.callWorker(worker, id,
-bytes)`, then `ZurfurGui.takeWorkerResult(handle)`. Requests are raw bytes containing sequential
-MemoryPack values (an empty argument tuple is one byte, not zero). The first byte of the result is
-the status. The Visual Studio build tool can use a stale source generator, so build with
-`dotnet build ZurfurGui.sln` before testing.
-
-Not verified, and the most likely places for the next bug:
-
-- **MemoryPack round trips in the browser.** The serializer is the same code that Windows now runs.
-  A browser run of collection and `[MemoryPackable]` values has not been done.
-- **Published browser builds.** The sample browser project has `RunAOTCompilation` and
-  `PublishTrimmed` on, but only a Debug build was run. Verify that MemoryPack-generated serializers,
-  and worker registration work in a published browser build.
-- **Worker classes in other places.** Only a worker class in the application's own assembly, in a
-  named namespace, was run. These should work but were not tried: a worker class in a referenced
-  library assembly (the application calls the library's `InitializeWorkers` through
-  `InitializeLibraryWorkers`, and the generated `<Class>Proxy` is `internal` there unless the class
-  is `public`), a class in the global namespace (the generator
-  omits the `namespace` line), and two worker classes with the same name in different namespaces
-  (each generates its own proxy file in its own namespace).
-- **Hosting variations.** A non-root base path, a content security policy that blocks `blob:`
-  workers, and other browsers (only Edge was run).
-- **The Windows test form.** `FormTestWorker` was built but not run by hand.
-- **Many workers or very large messages.** Messages are copied with `postMessage` and never
-  transferred.
+- The headless Edge run of the browser sample (create, call, and delete an object in a web
+  worker).
+- A published AOT and trimmed build. The request is a `ValueTuple<long, TArgs>`, which MemoryPack
+  handles with a formatter that it creates by reflection, so this check can fail where the
+  Windows one can't.
+- Automated tests. There are none yet.
 
 ## Implementation notes and pitfalls
 
@@ -572,99 +540,19 @@ Not verified, and the most likely places for the next bug:
 These are not implemented. See also [Future improvements](future-improvements.md).
 
 The feature is complete and working as described above, so everything here is optional. A sensible
-order is: automated tests first (they make every later change safer), then the published-build
-check (it can invalidate the codec or the registration), then generated remote objects.
+order is: automated tests first (they make every later change safer), then the browser and
+published-build checks (they can invalidate the codec or the registration).
 
-- **Generated remote objects.** Generate the handle-table pattern from Objects with state so the
-  user only writes the worker-side class. The generated `<Class>Proxy` type, the registration,
-  and the wire format were designed so this is an extension of what exists. It is not
-  implemented. Here is what it would take.
-  - *Declaration.* A new `[WorkerObject]` attribute goes on an ordinary class (not static,
-    top-level, non-generic, `public` or `internal`) with `[WorkerMethod]` on its instance methods.
-    `Analyze` already finds the methods, so it would also read the class's attributes, and an
-    instance `[WorkerMethod]` in a class without `[WorkerObject]` stays a `ZUI008` error. Mixing
-    static methods into a `[WorkerObject]` class should be an error at first. The class needs
-    exactly one `public` or `internal` constructor whose parameters have supported types, so there
-    are no constructor overloads. The same type rules (`ZUI009`) apply, and the new class-shape
-    errors need new ids (`ZUI010` and up). The class can implement `IDisposable` or
-    `IAsyncDisposable`, and the generated destroy calls it.
-  - *Caller side.* The same `<Class>Proxy` name and file, but with a handle. It has a private
-    constructor taking the `Worker` and an `int` handle, `static async Task<<Class>Proxy>
-    CreateAsync(Worker worker, <constructor parameters>, CancellationToken ct = default)`, a
-    `DisposeAsync` that is safe to call twice, and the usual `<Method>Async(..., ct)` methods that
-    write the handle first. `EmitProxy` gets a flag for "write the handle first", and the rest
-    (`Call`, `CallVoid`, MemoryPack serialization, the platform pipe) does not change. It is the
-    `RemoteCounter` of the hand-written example, generated, so `<Class>Proxy` means "the thing you
-    call" for both static classes and objects.
-  - *Worker side.* `ZurfurMain.InitializeWorkers` registers, for each class, three kinds of handler with the wire
-    ids `Namespace.Class..ctor`, `Namespace.Class.Method`, and `Namespace.Class..dispose`. The
-    constructor handler reads the arguments, creates the instance, and returns its handle (a
-    `Register<int>`). A method handler reads the handle as its first argument, looks up the
-    instance, and calls it. The dispose handler removes the instance and disposes it, awaiting
-    `IAsyncDisposable`. It uses the existing `ZuiWorkerRuntime.Register` and `RegisterVoid` APIs.
-  - *Library support.* A hidden `ZuiWorkerObjects` class in the `ZurfurGui.Generated` namespace
-    with `int Add(object)`, `T Get<T>(int)`, and `Remove(int)`. The table must be thread safe
-    (a `ConcurrentDictionary` and an `Interlocked` counter that only goes up), because on Windows
-    all workers share the same statics. It records which worker created each instance and throws a
-    clear error when a call arrives from another worker, which fixes the silent wrong-thread case
-    on Windows. `Worker.CurrentName` is only for diagnostics and may repeat, so use a unique id per
-    worker. `ThreadWorker` and `BrowserStart` would set it, for example as a `Worker.CurrentId`
-    that `ThreadWorker.Create` takes from a counter and the browser passes after the worker name.
-  - *Same thread.* Create, calls, and dispose all go through the worker's queue, so nothing new is
-    needed for thread safety on either platform.
-  - *Lifetime.* Dispose is explicit. A debug-only finalizer on the remote type could log a leak,
-    but it can't release the instance because that needs an async call. Disposing a worker should
-    dispose and clear its instances on Windows, where the shared static table would otherwise keep
-    them. That cleanup has to run on the worker thread (queue it in `ThreadWorker.DisposeAsync`
-    before the collection is completed, for example a `ZuiWorkerObjects.RemoveWorker` call), so
-    the instances' `Dispose` methods run where they were created. The browser discards the
-    objects with the runtime, and their `Dispose` methods never run.
-  - *Failure cases.* A constructor that throws fails the call and adds no handle. Handles
-    start at 1, so 0 is never valid. A call with an unknown or disposed handle should fail with a
-    clear message (it arrives as a `WorkerException`). Disposing twice is a no-op on the caller (an
-    `Interlocked` flag) and an unknown handle in the dispose handler is also a no-op.
-  - *Re-entrancy.* An async method on an object lets other calls to the same object run while it
-    is awaiting, because the worker handles the next request then. No locks are needed, but the
-    object's state can change across an `await`. This is the same rule as for any async code on a
-    single thread, and it belongs in the user documentation for remote objects.
-  - *Open questions.* Whether a `<Class>Proxy` can be passed as an argument to another call on the
-    same worker (it would be written as its handle and checked against the worker; a shared
-    internal interface that exposes the `Worker` and handle would help the generator). Whether
-    properties become methods. How to name generated types if two classes in different
-    namespaces share a name, which the `<Class>Proxy` name already reports as an error.
-  - *Returning and passing objects.* A method can't return a `Counter` because only data crosses,
-    but a generated version could allow a worker method to create and return another
-    `[WorkerObject]`. The worker handler would write the handle (after `ZuiWorkerObjects.Add`) and
-    the caller would wrap it in a new `OtherProxy(worker, handle)`. Passing a proxy as an
-    argument is the reverse, written as its handle. That needs `IsSupportedType` to accept
-    `[WorkerObject]` types, and the remote constructor taking a handle to be `internal` instead of
-    `private`. Leave it for a second step after create, call, and dispose work.
-  - *Generator changes.* `Analyze` runs per method via `ForAttributeWithMetadataName` on
-    `WorkerMethodAttribute`. For objects, read `cls.GetAttributes()` for `[WorkerObject]` and the
-    constructor from the class symbol, and carry them in `WorkerMethodInfo` as strings (add
-    `IsObject` and the constructor's parameter list, and keep symbols out of the model). A class
-    with `[WorkerObject]` and no `[WorkerMethod]` methods generates nothing but still needs a
-    constructor, so the pipeline should also trigger on the class attribute. `Generate` groups by
-    class already. `EmitProxy` and `EmitRegistration` get the handle flag, and the constructor and
-    dispose handlers are new emit methods.
-  - *Size.* About one more emit path in `ZuiEmitWorker.cs` for the constructor, handle, and
-    dispose pieces, one new library class, and a few diagnostics. The wire format, the browser
-    code, and the platform interface do not change.
-  - *Suggested order.* First write `ZuiWorkerObjects` and prove it with the hand-written `Counter`
-    of Objects with state (extend the sample form). Then write by hand the code the generator
-    should emit for that `Counter`. Then add the attribute, the analysis, and the emit methods
-    until the generated code matches. Add the new diagnostics last.
-  - *How to verify.* Reuse the earlier approach (a throwaway Windows console test, and headless
-    Edge over the DevTools Protocol, see Verification status), or write the automated tests first.
-    Cases: create, call twice (state is kept), two objects are independent, call after dispose
-    fails with a `WorkerException`, double dispose is fine, a constructor that throws leaves no
-    object, a handle used on another worker fails with the clear error, and disposing the worker
-    disposes its objects on Windows.
-  - *Documentation.* When it is done, move the hand-written pattern in Objects with state into a
-    short note for people who need something the generator doesn't do, put the new rules in the
-    user section above the `INTERNAL` marker, and update section 4 and the diagnostics table of
-    [Code generation](code-generation.md).
-
+- **Constructor parameters.** `CreateAsync(worker, args)` could send a constructor's parameters
+  as a tuple, the same way methods do. Pick one constructor with an attribute.
+- **Cancellable `CreateAsync`.** It takes no token today, so a slow constructor can't be given
+  up on.
+- **Real cancellation.** Pass a token into the method so a cancelled call stops running. Deleting
+  an object could then also stop the calls it has running, instead of waiting for them.
+- **Delete that reports failures.** `proxy.Dispose()` drops any failure of the object's
+  `Dispose`. It could be logged.
+- **Bounded `Worker.DisposeAsync`.** Give it a timeout, then fall back to `Dispose`, so a stuck
+  worker doesn't hang it.
 - **Remove the result mailboxes.** The two mailboxes (`takeWorkerResult` in JavaScript and
   `WorkerEntry.TakeResult`) exist because the JavaScript interop generator can't marshal
   `Task<byte[]>`. They might go away if a `Task<JSObject>` can carry the `Uint8Array`, or if the
@@ -684,7 +572,6 @@ check (it can invalidate the codec or the registration), then generated remote o
   static fields are still shared with the application. Isolating them would need a separate
   `AssemblyLoadContext` per worker.
 - **Static detection.** Report a diagnostic when a worker method reads or writes static fields.
-- **Real cancellation.** Pass a token into the method so a cancelled call stops running.
 - **Transfer instead of copy.** Transfer array buffers to and from the browser worker rather than
   copying them, and reuse the encode buffers.
 - **Richer types.** Accept types that MemoryPack supports but the generator's type check doesn't

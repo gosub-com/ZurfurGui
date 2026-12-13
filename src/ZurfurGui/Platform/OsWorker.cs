@@ -10,7 +10,7 @@ internal interface OsWorker
 {
     /// <summary>
     /// Delivers a request to the worker and completes with its response.  The worker must pass
-    /// the request to <see cref="Workers.WorkerHost.Dispatch"/> on the worker's own thread or
+    /// the request to the worker's <see cref="Workers.WorkerHost.Dispatch"/> on the worker's own thread or
     /// runtime, and return the bytes it produces without looking at them (a failing method is
     /// reported inside those bytes).  If the worker itself fails (for example it was disposed)
     /// the task fails with a <see cref="Workers.WorkerException"/>.

@@ -8,15 +8,25 @@ using ZurfurGui.Workers;
 namespace TestApp;
 
 /// <summary>
-/// Manual test form for workers.  New Worker creates a worker, and the Spin, Yield, and Delay
-/// buttons call a method on the selected worker.  The log shows each call and return along with
-/// the thread ids so you can check how calls run and whether a busy worker queues calls.
+/// Manual test form for workers.  New Worker creates a worker, Create Remote Object creates a
+/// <see cref="WorkerTest"/> in the selected worker, and the Spin, Yield, and Delay buttons call
+/// a method on the selected object.  The log shows each call and return so you can check how
+/// calls run and whether a busy worker queues calls.  The worker list shows the object count
+/// reported by the worker, which should match the number of objects listed here.
 /// </summary>
 public partial class FormTestWorker
 {
     const int MAXIMUM_LOG_ENTRIES = 10000;
 
-    readonly List<Worker> _workers = new();
+    // A worker and the remote objects this form created in it
+    sealed class WorkerItem
+    {
+        public WorkerItem(Worker worker) => Worker = worker;
+        public Worker Worker { get; }
+        public List<WorkerTestProxy> Objects { get; } = new();
+    }
+
+    readonly List<WorkerItem> _workers = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly CancellationTokenSource _memoryPollingCancellation = new();
     int _nextWorkerId;
@@ -29,6 +39,9 @@ public partial class FormTestWorker
 
         buttonNewWorker.Click += ButtonNewWorker_Click;
         buttonDeleteWorker.Click += ButtonDeleteWorker_Click;
+        buttonCreateObject.Click += ButtonCreateObject_Click;
+        buttonDeleteObject.Click += ButtonDeleteObject_Click;
+        listWorkers.SelectionChanged += (s, e) => RefillObjects();
         buttonClearLog.Click += (s, e) => eventLogText.DataContext.Text = [];
 
         buttonSpin1.Click += (s, e) => Call("Spin(1)", (t) => t.SpinAsync(1));
@@ -57,7 +70,7 @@ public partial class FormTestWorker
         try
         {
             var worker = await Worker.CreateAsync(name);
-            _workers.Add(worker);
+            _workers.Add(new WorkerItem(worker));
             listWorkers.DataContext.Items.Add(new ListBoxItemTextData
             {
                 Text = new TextLines(name)
@@ -83,7 +96,7 @@ public partial class FormTestWorker
         }
 
         var index = selectedIndex.Value;
-        var worker = _workers[index];
+        var worker = _workers[index].Worker;
         var nextIndex = index < _workers.Count - 1 ? index : index - 1;
         _workers.RemoveAt(index);
         listWorkers.DataContext.Items.RemoveAt(index);
@@ -103,23 +116,85 @@ public partial class FormTestWorker
         }
     }
 
-    // Calls a method of WorkerTestProxy on the selected worker and logs the call and the result.
-    async void Call(string function, Func<WorkerTestProxy, Task<string>> call)
+    // Creates a remote object in the selected worker, adds it to the object list and selects it.
+    async void ButtonCreateObject_Click(object? sender, EventArgs e)
     {
-        var selectedIndex = listWorkers.SelectedIndex;
-        if (selectedIndex == null)
+        var item = SelectedWorker();
+        if (item == null)
         {
             AddLog("Select a worker");
             return;
         }
 
-        var worker = _workers[selectedIndex.Value];
-        var start = _clock.ElapsedMilliseconds;
-        AddLog($"CALL {worker.Name}.{function}");
+        var name = item.Worker.Name;
+        AddLog($"Creating object in {name}...");
         try
         {
-            var result = await call(new WorkerTestProxy(worker));
-            AddLog($"RETURN {worker.Name}.{function} after {_clock.ElapsedMilliseconds - start} ms"
+            var proxy = await WorkerTestProxy.CreateAsync(item.Worker);
+            item.Objects.Add(proxy);
+            AddLog($"Created {name}/{proxy.Id}");
+            if (SelectedWorker() == item)
+            {
+                AddObjectItem(proxy);
+                listObjects.Select(item.Objects.Count - 1);
+            }
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Create object in {name} failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // Removes the selected remote object from the list, then deletes it in the worker.  Calls
+    // that are still pending on it are cancelled at once.
+    async void ButtonDeleteObject_Click(object? sender, EventArgs e)
+    {
+        var item = SelectedWorker();
+        var selectedIndex = listObjects.SelectedIndex;
+        if (item == null || selectedIndex == null || selectedIndex.Value >= item.Objects.Count)
+        {
+            AddLog("Select a remote object");
+            return;
+        }
+
+        var index = selectedIndex.Value;
+        var proxy = item.Objects[index];
+        var name = $"{item.Worker.Name}/{proxy.Id}";
+        item.Objects.RemoveAt(index);
+        RefillObjects();
+        listObjects.SelectNearest(index);
+
+        AddLog($"Deleting {name}...");
+        try
+        {
+            await proxy.DisposeAsync();
+            AddLog($"Deleted {name}");
+        }
+        catch (Exception ex)
+        {
+            AddLog($"Delete {name} failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // Calls a method of the selected remote object and logs the call and the result.
+    async void Call(string function, Func<WorkerTestProxy, Task<string>> call)
+    {
+        var item = SelectedWorker();
+        var selectedIndex = listObjects.SelectedIndex;
+        if (item == null || selectedIndex == null || selectedIndex.Value >= item.Objects.Count)
+        {
+            AddLog("Select a remote object");
+            return;
+        }
+
+        var proxy = item.Objects[selectedIndex.Value];
+        var name = $"{item.Worker.Name}/{proxy.Id}";
+        var start = _clock.ElapsedMilliseconds;
+        AddLog($"CALL {name}.{function}");
+        try
+        {
+            var result = await call(proxy);
+            AddLog($"RETURN {name}.{function} after {_clock.ElapsedMilliseconds - start} ms"
                 + $": {result}");
         }
         catch (Exception ex)
@@ -127,9 +202,37 @@ public partial class FormTestWorker
             // A WorkerException carries the type name of the exception thrown on the worker
             var exceptionType = ex is WorkerException workerException
                 ? $", ExceptionType={workerException.ExceptionType}" : "";
-            AddLog($"FAILED {worker.Name}.{function}: {ex.GetType().Name}: {ex.Message}"
+            AddLog($"FAILED {name}.{function}: {ex.GetType().Name}: {ex.Message}"
                 + exceptionType);
         }
+    }
+
+    // The worker selected in the worker list, or null
+    WorkerItem? SelectedWorker()
+    {
+        var index = listWorkers.SelectedIndex;
+        return index != null && index.Value < _workers.Count ? _workers[index.Value] : null;
+    }
+
+    // Shows the objects of the selected worker in the object list
+    void RefillObjects()
+    {
+        listObjects.DataContext.Items.Clear();
+        var item = SelectedWorker();
+        if (item == null)
+            return;
+        foreach (var proxy in item.Objects)
+            AddObjectItem(proxy);
+        listObjects.SelectNearest(item.Objects.Count - 1);
+    }
+
+    // Adds one remote object to the object list
+    void AddObjectItem(WorkerTestProxy proxy)
+    {
+        listObjects.DataContext.Items.Add(new ListBoxItemTextData
+        {
+            Text = new TextLines($"Id {proxy.Id}")
+        });
     }
 
     // Polls each worker for memory information without overlapping polling passes.
@@ -143,15 +246,21 @@ public partial class FormTestWorker
                 for (var index = 0; index < _workers.Count; index++)
                 {
                     var version = _workerListVersion;
-                    var worker = _workers[index];
+                    var item = _workers[index];
+                    var worker = item.Worker;
                     try
                     {
-                        var memory = await new WorkerTestProxy(worker)
-                            .GetMemoryInfoAsync(cancellationToken);
+                        var info = await worker.GetInfoAsync(cancellationToken);
                         if (version == _workerListVersion)
                         {
-                            listWorkers.DataContext.Items[index].Text
-                                = new TextLines($"{worker.Name}: {memory}");
+                            // A count that differs from the list means a leak or a failed delete
+                            var local = item.Objects.Count;
+                            var objects = info.ObjectCount == local
+                                ? $"{local}" : $"{info.ObjectCount} (list has {local})";
+                            listWorkers.DataContext.Items[index].Text = new TextLines(
+                                $"{worker.Name}: objects={objects}, "
+                                + $"GC: {info.Gen2}, {info.Gen1}, {info.Gen0}, "
+                                + $"Mem={info.MemoryBytes / 1024 / 1024} MB");
                         }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

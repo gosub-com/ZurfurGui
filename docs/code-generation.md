@@ -140,8 +140,9 @@ output #4).
 #### 4) Worker methods (`[WorkerMethod]` → `<Class>.Worker.g.cs`)
 
 Unlike the outputs above, these come from C# source, not from `.zui` files. For each class with
-`[WorkerMethod]` methods, the generator adds a separate class `<Class>Proxy` with an
-`<Method>Async` method for each. The registration of the methods is emitted into
+`[WorkerMethod]` methods, the generator adds a separate class `<Class>Proxy` with a static
+`CreateAsync(worker)` that creates an object of the class in a worker, and an `<Method>Async`
+method for each worker method. The registration of the constructor and methods is emitted into
 `ZurfurMain.InitializeWorkers()` in `ZurfurMain.g.cs`, which `InitializeControls()` calls, so it is
 the same on every platform. A browser `Main` also calls it, because a web worker doesn't run
 `MainApp`. `InitializeWorkers()` ends with a call to the optional partial method
@@ -150,25 +151,34 @@ the same on every platform. A browser `Main` also calls it, because a web worker
 The user's class is not changed, so it doesn't need to be `partial`.
 See [Workers](workers.md) for the rules, the generated shape, and the runtime behavior.
 
-For `[WorkerMethod] public static async Task<string> Delay(int seconds)` in `TestApp.WorkerTest`
+For `[WorkerMethod] public async Task<string> Delay(int seconds)` in `TestApp.WorkerTest`
 the generator emits this (shortened). The first part is in `TestApp.WorkerTest.Worker.g.cs` and the
 second is in `ZurfurMain.g.cs`:
 
 ```csharp
 namespace TestApp;
 
-public sealed class WorkerTestProxy
+public sealed class WorkerTestProxy : IDisposable, IAsyncDisposable
 {
-    public Worker Worker { get; }
+    readonly ZuiRemoteConnection _remote;
 
-    public WorkerTestProxy(Worker worker)
-        => Worker = worker ?? throw new ArgumentNullException(nameof(worker));
+    WorkerTestProxy(ZuiRemoteConnection remote) => _remote = remote;
+
+    public Worker Worker => this._remote.Worker;
+    public long Id => this._remote.Id;
+
+    public static async Task<WorkerTestProxy> CreateAsync(Worker worker)
+        => new(await ZuiRemoteConnection.CreateAsync(
+            worker ?? throw new ArgumentNullException(nameof(worker)),
+            "TestApp.WorkerTest..ctor"));
+
+    public void Dispose() => this._remote.Dispose();
+    public ValueTask DisposeAsync() => this._remote.DisposeAsync();
 
     public Task<string> DelayAsync(
         int seconds,
         CancellationToken cancellationToken = default)
-        => ZuiWorkerRuntime.Call<ValueTuple<int>, string>(
-            this.Worker,
+        => this._remote.Call<ValueTuple<int>, string>(
             "TestApp.WorkerTest.Delay",
             new ValueTuple<int>(seconds),
             cancellationToken);
@@ -178,9 +188,11 @@ static partial class ZurfurMain
 {
     public static void InitializeWorkers()
     {
-        ZuiWorkerRuntime.Register<ValueTuple<int>, string>(
+        ZuiWorkerRuntime.RegisterCreate<global::TestApp.WorkerTest>(
+            "TestApp.WorkerTest..ctor", () => new global::TestApp.WorkerTest());
+        ZuiWorkerRuntime.RegisterMethod<global::TestApp.WorkerTest, ValueTuple<int>, string>(
             "TestApp.WorkerTest.Delay",
-            args => global::TestApp.WorkerTest.Delay(args.Item1));
+            (obj, args) => obj.Delay(args.Item1));
         InitializeLibraryWorkers();
     }
 
@@ -194,9 +206,12 @@ the method to a `Task` whatever the user wrote: a `Task` result is returned as i
 result goes through `Task.FromResult`, and a synchronous `void` method returns
 `Task.CompletedTask`.
 
-The generated method name is the user's name plus `Async`, unless it already ends in `Async`. The
-generated code has no locals, so nothing conflicts with parameter names. The parameter name
-`cancellationToken` is reserved (`ZUI008`), as is the type `<Class>Proxy` (`ZUI007` if it exists).
+An object method's request is `ValueTuple<long, TArgs>`: the object's id followed by the arguments
+tuple. The generated method name is the user's name plus `Async`, unless it already ends in
+`Async`. The generated code has no locals, and refers to its field as `this._remote`, so nothing
+conflicts with parameter names. The parameter name `cancellationToken` is reserved (`ZUI008`), as
+are the generated names `CreateAsync` and `DisposeAsync`, and the type `<Class>Proxy` (`ZUI007` if
+it exists).
 
 Notes for changing `ZuiEmitWorker.cs`:
 
@@ -204,17 +219,19 @@ Notes for changing `ZuiEmitWorker.cs`:
   objects in `WorkerMethodInfo`. Keep symbols out of it so the pipeline stays cacheable.
 - A method with any diagnostic is reported and skipped, and the other methods in the class still
   generate.
-- The id sent to the worker is `Namespace.Class.Method`. It is built in `WorkerMethodInfo.Id` and
-  must match between the remote class and the registration. It uses the user's method name, not
-  the generated `Async` name (`WorkerMethodInfo.ProxyName`).
+- The id sent to the worker is `Namespace.Class.Method`, and `Namespace.Class..ctor` for the
+  constructor. They are built in `WorkerMethodInfo.Id` and `ConstructorId` and must match between
+  the proxy and the registration. The method id uses the user's method name, not the generated
+  `Async` name (`WorkerMethodInfo.ProxyName`). Ids that start with `$` are built-in handlers
+  of `WorkerHost`.
 - The supported types are checked in `IsSupportedType`: MemoryPack built-in types and custom types
   decorated with `[MemoryPackable]`. MemoryPack's source generator validates annotated declarations.
 - `ZuiEmitWorker.Register` returns the collected `WorkerMethodInfo` list so the `ZurfurMain`
   pipeline in `GenerateZui` can pass it to `ZuiEmitMain`, which calls
   `ZuiEmitWorker.EmitRegistrations` inside `InitializeWorkers`. Registration is the same on every
   platform and idempotent (see [Workers](workers.md)).
-- Adding remote objects later would extend `EmitClass`, `EmitProxy`, and `EmitRegistration` (see
-  Future improvements in [Workers](workers.md)).
+- The caller-side logic (linking tokens, serializing `(Id, args)`, deleting once) is written once
+  in `ZuiRemoteConnection`, so the generator only emits one-line forwarding methods.
 
 ### Generic controls
 
@@ -320,9 +337,11 @@ public. They are isolated in the `ZurfurGui.Generated` namespace and marked
   controller implements it.
 - `ZuiRuntime` has the only loader calls that generated code makes: `Load`, `RegisterControl`, and
   `RegisterDataController`.
-- `ZuiWorkerRuntime` has the calls made by generated worker code: `Call`, `CallVoid`, `Register`,
-  and `RegisterVoid`. It handles MemoryPack serialization of arguments and results and coordinates
-  with `WorkerHost`.
+- `ZuiWorkerRuntime` has the registrations made by generated worker code: `RegisterCreate`,
+  `RegisterMethod`, and `RegisterVoidMethod`. It handles MemoryPack serialization of arguments and
+  results and coordinates with `WorkerHost`.
+- `ZuiRemoteConnection` is the caller side of one remote object. The generated proxy holds one and
+  calls `CreateAsync`, `Call`, `CallVoid`, `Dispose`, and `DisposeAsync` on it.
 
 These are not an application API. The generator and library ship in the same package, so an
 application always gets matching versions. Members may change before 1.0. `Loader` itself keeps only
@@ -337,7 +356,8 @@ additive-only: never remove members or change signatures, add new overloads or m
 | Type | What generated code uses | Compatibility rule |
 |---|---|---|
 | `ZuiRuntime` | `Load`, `RegisterControl`, `RegisterDataController` | Never remove or change signatures. Add new methods or overloads only. |
-| `ZuiWorkerRuntime` | `Call`, `CallVoid`, `Register`, `RegisterVoid` | Same rule as `ZuiRuntime`. |
+| `ZuiWorkerRuntime` | `RegisterCreate`, `RegisterMethod`, `RegisterVoidMethod` | Same rule as `ZuiRuntime`. |
+| `ZuiRemoteConnection` | `Worker`, `Id`, `CreateAsync`, `Call`, `CallVoid`, `Dispose`, `DisposeAsync` | Same rule as `ZuiRuntime`. |
 | `ZuiControllable` | `TypeName`, `TypeNamespace`, `TypeUses`, `ZuiPropertyInfo` | Never remove members. New members need default interface implementations. |
 | `Controllable` | `View`, `ContentHost`, `SetDataProperty`, `OnAttach`, `OnDetach` | Same rule; it is also implemented by handwritten controls. |
 | `ZuiPropertyInfo` | Constructed in the generated property dictionary | Keep the constructor and shape stable. |
@@ -367,8 +387,8 @@ The generator reports these diagnostics:
 | `ZUI003` | An internal error during controller generation. |
 | `ZUI004` | An exception while emitting the controller or data class. |
 | `ZUI005` | The project has generated controls, themes, or worker methods but no `ZurfurMain` class. |
-| `ZUI007` | A class with `[WorkerMethod]` isn't a top-level, non-generic, `public` or `internal` class, or the generated `<Class>Proxy` type already exists. |
-| `ZUI008` | A `[WorkerMethod]` isn't static, is generic, isn't `public` or `internal`, is overloaded, is `async void`, has more than 8 parameters, would generate the same name as another worker method (`Foo` and `FooAsync`), or has a parameter named `cancellationToken`. |
+| `ZUI007` | A class with `[WorkerMethod]` isn't a top-level, non-generic, non-static, non-abstract, `public` or `internal` class, has no `public` or `internal` parameterless constructor, or the generated `<Class>Proxy` type already exists. |
+| `ZUI008` | A `[WorkerMethod]` is static, is generic, would generate `CreateAsync` or `DisposeAsync`, isn't `public` or `internal`, is overloaded, is `async void`, has more than 8 parameters, would generate the same name as another worker method (`Foo` and `FooAsync`), or has a parameter named `cancellationToken`. |
 | `ZUI009` | A `[WorkerMethod]` parameter or result has an unsupported type, or is `ref`, `out`, or `in`. |
 
 ### Source map
