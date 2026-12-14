@@ -352,6 +352,10 @@ the worker's JavaScript) calls `WorkerHost.Dispatch`. The JavaScript interop gen
 `Task<byte[]>`, so `Dispatch` completes with an integer handle and JavaScript collects the bytes with
 `WorkerEntry.TakeResult`.
 
+`workerBoot` also carries the audio pump. It handles the `audioAttach` and `audioDetach` messages and
+the audio message port, which the main thread sets up for [Audio](audio.md). These messages don't
+touch the call and result traffic.
+
 ### Generated code
 
 For each class with worker methods the generator emits one file, `<Namespace>.<Class>.Worker.g.cs`,

@@ -93,6 +93,9 @@ These types are `internal` to `ZurfurGui` and are not part of the public API:
   only moves bytes. The platform start function installs its implementation: `ThreadWorker` in
   `ZurfurGui.Windows` and `BrowserWorker` in `ZurfurGui.Browser`. The shared work is in
   `WorkerHost`.)
+- `OsAudio`, the audio device a platform opens for a worker. The platform start function installs
+  its factory (`AudioDevice.PlatformFactory`): `WindowsAudio` in `ZurfurGui.Windows` and
+  `BrowserAudio` in `ZurfurGui.Browser`. See [Audio](audio.md).
 - `OsPointerEvent` and `OsWheelEvent`, the raw input events a host sends to the library. Their
   `Type` is a string that matches the platform's own event names, so a new platform can pass its
   names straight through. They are converted to the public `PointerEvent` and `WheelEvent` inside
@@ -167,6 +170,7 @@ Each fact has one owning document. Other documents link to it rather than repeat
 | [Styles and themes](styles-and-themes.md) | `.zth` tokens, theme activation and resolution. |
 | [Controls](controls.md) | The built-in control set and how to use it. |
 | [Workers](workers.md) | Background workers: `Worker`, `[WorkerMethod]`, thread and web worker implementations, known gaps. |
+| [Audio](audio.md) | Stereo audio output from a synthesizer on a worker: `IAudioSource`, `AudioDevice`, browser requirements. |
 | [ComboBox](combo-box.md), [ListBox](list-box.md), [ScrollViewer](scroll-viewer.md) | Control-specific behavior. |
 | [Future improvements](future-improvements.md) | Everything not yet implemented, deferred, or likely to change. |
 

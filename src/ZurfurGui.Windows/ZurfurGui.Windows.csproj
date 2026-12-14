@@ -11,6 +11,7 @@
 
     <ItemGroup>
         <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+        <PackageReference Include="NAudio.WinMM" Version="3.3.0" />
         <PackageReference Include="SkiaSharp.Views.WindowsForms" Version="4.157.0" />
         <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.157.0" />
         <ProjectReference Include="..\ZurfurGui\ZurfurGui.csproj" />

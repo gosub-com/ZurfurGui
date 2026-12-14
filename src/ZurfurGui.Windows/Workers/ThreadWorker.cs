@@ -92,8 +92,9 @@ internal sealed class ThreadWorker : OsWorker
         }
     }
 
-    // Adds a work item to the queue.  Items posted after the worker is disposed are dropped.
-    void Post(Action work)
+    // Adds a work item to the queue, to run on the worker thread (used by WindowsAudio too).
+    // Items posted after the worker is disposed are dropped.
+    internal void Post(Action work)
     {
         try
         {

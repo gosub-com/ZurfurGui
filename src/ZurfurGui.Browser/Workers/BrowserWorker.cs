@@ -15,6 +15,9 @@ internal sealed class BrowserWorker : OsWorker
     readonly int _workerId;
     bool _disposed;
 
+    // The id of the web worker that BrowserStart.js tracks (used by BrowserAudio)
+    internal int WorkerId => _workerId;
+
     BrowserWorker(int workerId)
     {
         _workerId = workerId;

@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using System.Runtime.InteropServices.JavaScript;
+using ZurfurGui.Audio;
 using ZurfurGui.Browser.Interop;
 using ZurfurGui.Render;
 using ZurfurGui.Windows;
@@ -58,10 +59,12 @@ public static partial class BrowserStart
         if (args.Length > 0 && args[0] == WORKER_ARG)
         {
             Worker.CurrentName = args.Length > 1 ? args[1] : "";
+            AudioSource.PlatformSetQueueSize = AudioInterop.SetQueueSize;
             return;
         }
 
         Worker.PlatformFactory = BrowserWorker.Create;
+        AudioDevice.PlatformFactory = BrowserAudio.Create;
         var canvasId = args[0];
         var lastSize = new Base.Size(-1, -1);
         var appWindow = Loader.Init(mainAppEntry);

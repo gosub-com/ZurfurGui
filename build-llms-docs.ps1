@@ -6,6 +6,7 @@ $outputFile = Join-Path $PSScriptRoot "llms-full.txt"
 # Explicit whitelist of user-facing docs (update filenames to match your docs/ folder exactly)
 $includedFiles = @(
     "architecture.md",
+    "audio.md",
     "initialization.md",
     "zui-format.md",
     "code-generation.md",
@@ -17,7 +18,8 @@ $includedFiles = @(
     "scroll-viewer.md",
     "list-box.md",
     "combo-box.md",
-    "tree-view.md"
+    "tree-view.md",
+    "workers.md"
 )
 
 $sb = [System.Text.StringBuilder]::new()

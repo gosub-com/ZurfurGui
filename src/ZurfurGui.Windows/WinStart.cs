@@ -1,3 +1,4 @@
+using ZurfurGui.Audio;
 using ZurfurGui.Windows;
 using ZurfurGui.Workers;
 
@@ -19,6 +20,8 @@ public static class WinStart
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
         Worker.PlatformFactory = ThreadWorker.Create;
+        AudioDevice.PlatformFactory = WindowsAudio.Create;
+        AudioSource.PlatformSetQueueSize = WindowsAudio.SetQueueSize;
         Application.Run(new FormZurfurGui(mainAppEntry));
     }
 }

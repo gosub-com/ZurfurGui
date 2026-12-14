@@ -82,6 +82,10 @@ public static partial class ZurfurMain
             location: new PointProp(120, 120),
             sizeRequst: new SizeProp(700, 500));
 
+        app.ShowWindow(new FormTestSynthesizer(), "Synthesizer Test",
+            location: new PointProp(160, 160),
+            sizeRequst: new SizeProp(640, 480));
+
         app.ShowWindow(new DebugWindow(), "Debug Window",
             location: new PointProp(10, 10), sizeRequst: new SizeProp(360, null));
 

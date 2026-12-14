@@ -39,6 +39,7 @@ on ZurfurGui's MDV architecture, ZUI JSON5 syntax, and controls:
 - [ListBox](docs/list-box.md) — ListBox control: usage, generic item types, styling, and internals
 - [ComboBox](docs/combo-box.md) — ComboBox control: usage, generic item types, styling, and internals
 - [Workers](docs/workers.md) — Background workers (Windows thread, browser web worker), `[WorkerMethod]`, and known gaps
+- [Audio](docs/audio.md) - Stereo audio output from a synthesizer on a worker (Windows and browser)
 - [TreeView](docs/tree-view.md) — TreeView control: hierarchical data, selection, expansion, and styling
 - [Future Plans and Improvements](docs/future-improvements.md) — Future plans, improvements, known issues,
   and random cleanup work

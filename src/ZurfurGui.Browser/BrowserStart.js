@@ -274,6 +274,100 @@ globalThis.ZurfurGui.nextResultId = 1;
 globalThis.ZurfurGui.workerBoot = function () {
     let dispatch = null;
     let takeResult = null;
+    let audioExports = null;    // AudioEntry: Attach, Detach, Fill, MissedDeadline
+    let audio = null;           // The attached audio device: { port, gen, bufferLength, queueSize }
+    let heapViewF32 = null;     // api.localHeapViewF32: a view of the .NET heap (see audioFillBuffer)
+
+    // One message and one transfer list for every buffer that goes to the worklet.  postMessage
+    // serializes them during the call, so they can be reused without allocating.
+    const bufferMessage = { type: "buffer", gen: 0, data: null };
+    const bufferTransfer = [null];
+
+    // Functions that .NET running in this worker calls through [JSImport].  The worker has no
+    // other ZurfurGui object.
+    self.ZurfurGui = {
+        // The synthesizer changed the queue size.  Tell the worklet and start a new pool.
+        audioSetQueueSize: function (bufferLength, queueSize) {
+            if (audio === null)
+                return;
+            audio.gen++;
+            audio.bufferLength = bufferLength;
+            audio.queueSize = queueSize;
+            audio.port.postMessage({ type: "config", gen: audio.gen, bufferLength: bufferLength, queueSize: queueSize });
+            audioSendPool();
+        }
+    };
+
+    // Asks .NET to fill its scratch block, and copies it into the buffer that will be
+    // transferred.  Both hold the left channel first and the right channel second, so this is one
+    // native copy of the whole block, and the worklet copies each half with one TypedArray.set.
+    // The block is unmanaged memory in the WebAssembly memory, and a buffer can't be transferred
+    // out of that memory, so this copy is the only one.
+    function audioFillBuffer(data) {
+        const start = audioExports.Fill() >>> 2;
+        const heap = heapViewF32();     // After Fill, because the synthesizer can grow the memory
+        data.set(heap.subarray(start, start + data.length));
+    }
+
+    // Sends a filled buffer to the worklet, giving up ownership of it
+    function audioPostBuffer(port, gen, data) {
+        bufferMessage.gen = gen;
+        bufferMessage.data = data;
+        bufferTransfer[0] = data.buffer;
+        port.postMessage(bufferMessage, bufferTransfer);
+        bufferMessage.data = null;
+        bufferTransfer[0] = null;
+    }
+
+    // Allocates the buffers of the current generation, fills them, and sends them to the worklet.
+    // This is the only place a buffer is allocated, so buffers circulate without garbage.
+    function audioSendPool() {
+        for (let i = 0; i < audio.queueSize; i++) {
+            const data = new Float32Array(2 * audio.bufferLength);
+            audioFillBuffer(data);
+            audioPostBuffer(audio.port, audio.gen, data);
+        }
+    }
+
+    // The worklet has used up a buffer: refill it and send it back.  Or it reports misses.
+    function audioPortMessage(port, e) {
+        if (audio === null || audio.port !== port)
+            return;
+        const message = e.data;
+        try {
+            if (message.type === "buffer") {
+                // A buffer of an older generation belongs to a queue that was replaced
+                if (message.gen === audio.gen) {
+                    audioFillBuffer(message.data);
+                    audioPostBuffer(port, message.gen, message.data);
+                }
+            }
+            else if (message.type === "missed") {
+                audioExports.MissedDeadline(message.count);
+            }
+        }
+        catch (err) {
+            console.error("Audio pump failed: " + (err?.message ?? String(err)));
+        }
+    }
+
+    function audioAttach(message) {
+        if (audio !== null)
+            audio.port.close();
+        const port = message.port;
+        audio = { port: port, gen: 1, bufferLength: message.bufferLength, queueSize: message.queueSize };
+        port.onmessage = (e) => audioPortMessage(port, e);
+        audioExports.Attach(message.sampleRate, message.bufferLength, message.queueSize);
+        audioSendPool();
+    }
+
+    function audioDetach() {
+        if (audio === null)
+            return;
+        audio.port.close();
+        audio = null;
+        audioExports.Detach();
+    }
 
     self.onmessage = async (e) => {
         const message = e.data;
@@ -288,11 +382,28 @@ globalThis.ZurfurGui.workerBoot = function () {
                 const exports = await api.getAssemblyExports("ZurfurGui.Browser");
                 dispatch = exports.ZurfurGui.Browser.WorkerEntry.Dispatch;
                 takeResult = exports.ZurfurGui.Browser.WorkerEntry.TakeResult;
+                audioExports = exports.ZurfurGui.Browser.AudioEntry;
+                heapViewF32 = () => api.localHeapViewF32();
                 self.postMessage({ type: "ready" });
             }
             catch (err) {
                 self.postMessage({ type: "initError", error: err?.message ?? String(err) });
             }
+            return;
+        }
+
+        if (message.type === "audioAttach") {
+            try {
+                audioAttach(message);
+            }
+            catch (err) {
+                console.error("Audio attach failed: " + (err?.message ?? String(err)));
+            }
+            return;
+        }
+
+        if (message.type === "audioDetach") {
+            audioDetach();
             return;
         }
 
@@ -394,6 +505,257 @@ globalThis.ZurfurGui.terminateWorker = function (workerId) {
     for (const call of entry.pending.values())
         call.reject(new Error("Worker terminated"));
     entry.pending.clear();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Audio.  The main thread creates the AudioContext, the worklet node, and a message channel, and
+// gives one end of the channel to the worklet and the other to the worker.  After that the audio
+// buffers travel between the worker and the worklet without the main thread.  The worker side
+// of this is in workerBoot above, and the worklet is audioWorkletSource below.
+// ---------------------------------------------------------------------------------------------
+
+globalThis.ZurfurGui.audios = new Map();
+globalThis.ZurfurGui.nextAudioId = 1;
+
+// Runs inside the audio worklet.  Must be self contained because its source text is loaded as a
+// module in the audio thread.  The processor plays buffers of stereo samples that arrive from the
+// worker (the left channel in the first half and the right channel in the second half, so each
+// channel is copied with one TypedArray.set), and sends each buffer back for reuse the moment its
+// last sample has been copied.  When no buffer is available it plays silence and reports a missed
+// deadline, using the same episode rules as WindowsAudio:
+//   1. The first missed quantum of an episode is reported at once as 1.
+//   2. If the next quantum is fully supplied, the episode is over and nothing more is said.
+//   3. Otherwise further missed quanta are counted, and reported when the next quantum is
+//      fully supplied.
+// A quantum is one process() call (normally 128 frames, 2.7 ms at 48 kHz).  The counts of an
+// episode add up to its total.
+globalThis.ZurfurGui.audioWorkletSource = function () {
+    class ZurfurAudioProcessor extends AudioWorkletProcessor {
+        constructor() {
+            super();
+            this.audioPort = null;      // The channel to the worker
+            this.detached = false;
+            this.queue = [];            // Buffers that are ready, in order
+            this.current = null;        // The buffer being played and the frame to play next
+            this.position = 0;
+            this.gen = 1;               // Changes when the worker changes the queue size
+            this.queueSize = 1;
+            this.primed = false;        // True once queueSize buffers of this generation have arrived
+            this.missing = false;       // The previous quantum was missed
+            this.pending = 0;           // Quanta missed in this episode and not yet reported
+
+            // One message and one transfer list for every buffer that goes back to the worker.
+            // postMessage serializes them during the call, so they can be reused.
+            this.returnMessage = { type: "buffer", gen: 0, data: null };
+            this.returnTransfer = [null];
+
+            // The main thread attaches the channel through the node's own port
+            this.port.onmessage = (e) => {
+                const message = e.data;
+                if (message.type === "attach") {
+                    this.queueSize = message.queueSize;
+                    this.audioPort = message.port;
+                    this.audioPort.onmessage = (e2) => this.onAudioMessage(e2.data);
+                }
+                else if (message.type === "detach") {
+                    this.detached = true;
+                    if (this.audioPort !== null)
+                        this.audioPort.close();
+                    this.audioPort = null;
+                    this.queue.length = 0;
+                    this.current = null;
+                }
+            };
+        }
+
+        // A message from the worker.  Must not do heavy work.
+        onAudioMessage(message) {
+            if (message.type === "buffer") {
+                // A buffer of an older generation belongs to a queue that was replaced
+                if (message.gen !== this.gen)
+                    return;
+                this.queue.push(message.data);
+                if (!this.primed && this.queue.length >= this.queueSize)
+                    this.primed = true;
+            }
+            else if (message.type === "config") {
+                // Start over with the new queue.  Buffers in flight are dropped and the change
+                // is not a miss, because the synthesizer asked for it.
+                this.gen = message.gen;
+                this.queueSize = message.queueSize;
+                this.queue.length = 0;
+                this.current = null;
+                this.position = 0;
+                this.primed = false;
+                this.missing = false;
+                this.pending = 0;
+            }
+        }
+
+        // Called for each render quantum.  Allocates nothing but the small view objects that
+        // subarray makes, and the message that returns a buffer (which can't be avoided).
+        process(inputs, outputs) {
+            const output = outputs[0];
+            const left = output[0];
+            const right = output.length > 1 ? output[1] : null;
+            const length = left.length;
+
+            if (this.detached)
+                return false;
+
+            let i = 0;
+            if (this.primed) {
+                while (i < length) {
+                    if (this.current === null) {
+                        if (this.queue.length === 0)
+                            break;
+                        this.current = this.queue.shift();
+                        this.position = 0;
+                    }
+                    const data = this.current;
+                    const frames = data.length >> 1;
+                    const count = Math.min(length - i, frames - this.position);
+
+                    // The left channel is the first half of the buffer and the right channel is
+                    // the second half, so each is one native copy
+                    const start = this.position;
+                    left.set(data.subarray(start, start + count), i);
+                    if (right !== null)
+                        right.set(data.subarray(frames + start, frames + start + count), i);
+                    i += count;
+                    this.position += count;
+
+                    // This is what gives a queue size of 1 a full quantum for the worker to
+                    // return the next buffer: the buffer goes back the moment it is used up.
+                    if (this.position >= frames) {
+                        this.current = null;
+                        this.returnMessage.gen = this.gen;
+                        this.returnMessage.data = data;
+                        this.returnTransfer[0] = data.buffer;
+                        this.audioPort.postMessage(this.returnMessage, this.returnTransfer);
+                        this.returnMessage.data = null;
+                        this.returnTransfer[0] = null;
+                    }
+                }
+            }
+
+            if (i < length) {
+                // Out of data, so this plays silence.  That means the deadline was missed.
+                // Silence is the simplest thing to play and not the best one, and this should
+                // be improved in the future.
+                left.fill(0, i);
+                if (right !== null)
+                    right.fill(0, i);
+                if (this.primed)
+                    this.countMiss();
+            }
+            else if (this.missing) {
+                // The episode is over.  The first miss was already reported.
+                this.missing = false;
+                if (this.pending > 0)
+                    this.audioPort.postMessage({ type: "missed", count: this.pending });
+                this.pending = 0;
+            }
+            return true;
+        }
+
+        // A quantum was missed (see the rules above)
+        countMiss() {
+            if (!this.missing) {
+                this.missing = true;
+                this.audioPort.postMessage({ type: "missed", count: 1 });
+            }
+            else {
+                this.pending++;
+            }
+        }
+    }
+    registerProcessor("zurfur-audio", ZurfurAudioProcessor);
+};
+
+// Opens the audio device for a worker and resolves with an id for closeAudio.  Everything up to
+// the first await runs inside the caller's user gesture (a browser only lets a page start audio
+// from one, and Safari wants it in the handler itself): the AudioContext is created and resumed
+// there.  What follows doesn't need the gesture.
+globalThis.ZurfurGui.openAudio = async function (workerId, sampleRate, bufferLength, queueSize) {
+    const zg = globalThis.ZurfurGui;
+    const AudioContextClass = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+    if (!AudioContextClass)
+        throw new Error("This browser doesn't support Web Audio (AudioContext is missing)");
+    if (typeof AudioWorkletNode === "undefined" || globalThis.isSecureContext === false)
+        throw new Error("Audio needs AudioWorklet, which is only available in a secure context. "
+            + "Use HTTPS or localhost (this page is not secure, so the browser has no audioWorklet).");
+    const entry = zg.workers.get(workerId);
+    if (!entry)
+        throw new Error(`Worker ${workerId} does not exist`);
+
+    const context = new AudioContextClass({ sampleRate: sampleRate, latencyHint: "interactive" });
+    // Not awaited: in a browser that blocks audio this promise stays pending until a gesture
+    context.resume().catch(() => { });
+    try {
+        if (context.sampleRate !== sampleRate)
+            throw new Error(`The browser gave an audio rate of ${context.sampleRate} Hz instead of ${sampleRate} Hz`);
+        if (!context.audioWorklet)
+            throw new Error("This page is not in a secure context (HTTPS or localhost), so the browser has no audioWorklet");
+
+        const source = "(" + zg.audioWorkletSource.toString() + ")();";
+        const blobUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+        try {
+            await context.audioWorklet.addModule(blobUrl);
+        }
+        finally {
+            URL.revokeObjectURL(blobUrl);
+        }
+
+        const node = new AudioWorkletNode(context, "zurfur-audio",
+            { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+        const channel = new MessageChannel();
+        entry.worker.postMessage({
+            type: "audioAttach", port: channel.port1, sampleRate: sampleRate,
+            bufferLength: bufferLength, queueSize: queueSize
+        }, [channel.port1]);
+        node.port.postMessage({
+            type: "attach", port: channel.port2, bufferLength: bufferLength, queueSize: queueSize
+        }, [channel.port2]);
+        node.connect(context.destination);
+
+        // Safety net: a context that isn't running yet (the browser didn't count this as a user
+        // gesture) is resumed by the next press anywhere on the page.
+        if (context.state !== "running") {
+            console.warn(`Audio context is ${context.state}.  It will start at the next key or pointer press.`);
+            const resume = () => {
+                document.removeEventListener("pointerdown", resume, true);
+                document.removeEventListener("keydown", resume, true);
+                context.resume().catch(() => { });
+            };
+            document.addEventListener("pointerdown", resume, true);
+            document.addEventListener("keydown", resume, true);
+        }
+
+        const id = zg.nextAudioId++;
+        zg.audios.set(id, { context: context, node: node, workerId: workerId });
+        return id;
+    }
+    catch (err) {
+        context.close().catch(() => { });
+        throw err;
+    }
+}
+
+// Stops the audio device: detaches the worker (if it still exists) and the worklet, and closes
+// the context.
+globalThis.ZurfurGui.closeAudio = async function (audioId) {
+    const zg = globalThis.ZurfurGui;
+    const audio = zg.audios.get(audioId);
+    if (!audio)
+        return;
+    zg.audios.delete(audioId);
+    const entry = zg.workers.get(audio.workerId);
+    if (entry)
+        entry.worker.postMessage({ type: "audioDetach" });
+    audio.node.port.postMessage({ type: "detach" });
+    audio.node.disconnect();
+    await audio.context.close();
 }
 
 

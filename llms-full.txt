@@ -64,6 +64,156 @@ Application code should use the GUI API. The operating-system and browser integr
 implementation detail behind the platform boundary.
 
 ================================================================================
+FILE: docs/audio.md
+================================================================================
+# Audio
+
+Stereo audio output that works the same way on Windows and in a browser. A synthesizer lives on a
+[worker](workers.md) and fills buffers of samples. The library plays them. The samples never pass
+through the UI thread.
+
+The contract mirrors the browser's AudioWorklet model, because the browser is the primary target:
+fixed size buffers circulate between the synthesizer and the device, and a buffer goes back for
+reuse as soon as the device has copied its last sample. Windows follows the same model, so a
+synthesizer behaves the same on both.
+
+## Quick start
+
+```csharp
+// The synthesizer is a worker object, so it has a generated proxy (see Workers)
+public sealed class Synthesizer : IAudioSource, IDisposable
+{
+    public Synthesizer() => AudioSource.Set(this);     // runs on the worker
+    public void FillBuffer(float[] buffer) { /* interleaved stereo */ }
+    public void MissedDeadline(int count) { }
+    public void Dispose() => AudioSource.Set(null);
+
+    [WorkerMethod] public void StartBeep() { /* ... */ }
+}
+
+// 1. Create the worker and the synthesizer early, for example when the form is created, and
+//    not in the click handler (see Browser requirements).
+_worker = await Worker.CreateAsync("synth");
+_synth = await SynthesizerProxy.CreateAsync(_worker);
+
+// 2. In the click handler, OpenAsync must be called before the handler's first await.
+void ButtonStart_Click(object? sender, EventArgs e)
+{
+    var openTask = AudioDevice.OpenAsync(_worker, 48000, 256, 4);
+    // ... await openTask later, and keep the device
+}
+
+// 3. Dispose the device before its worker
+await _device.DisposeAsync();
+```
+
+`samples/TestApp/TestApp/Synthesizer.cs` and `FormTestSynthesizer.Control.cs` are a complete
+example that can be run on both platforms.
+
+## The API
+
+All audio types are in the `ZurfurGui.Audio` namespace.
+
+| Type | Side | Purpose |
+|---|---|---|
+| `IAudioSource` | worker | Implemented by the synthesizer: `FillBuffer` and `MissedDeadline`. |
+| `AudioSource` | worker | `Set`, `SampleRate`, `BufferLength`, `QueueSize`, `SetQueueSize`. |
+| `AudioDevice` | UI | `OpenAsync(worker, sampleRate, bufferLength, queueSize)` and `DisposeAsync`. |
+
+`FillBuffer(float[] buffer)` must fill the whole array with interleaved stereo samples (left,
+right, left, right, and so on). Its length is `2 * AudioSource.BufferLength`. The platform owns and
+recycles the array, so don't keep a reference to it.
+
+`MissedDeadline(int count)` says that the device ran out of data and played silence (see Missed
+deadlines).
+
+Rules the caller can rely on:
+
+- `FillBuffer` and `MissedDeadline` are only called on the worker that was passed to `OpenAsync`,
+  one at a time, and never in the middle of a synchronous worker method. The synthesizer needs no
+  locks, even though `StartBeep` and `FillBuffer` change the same fields. This is the same on
+  every platform.
+- The sample rate is 48000. `OpenAsync` throws `ArgumentOutOfRangeException` for any other rate.
+  Read `AudioSource.SampleRate` in `FillBuffer`, not in the constructor, because the device may
+  not be open yet.
+- The buffer length (frames per buffer) must be 128, 256, 512, or 1024, and the queue size
+  (buffers in circulation) must be 1 to 16. Anything else throws
+  `ArgumentOutOfRangeException`.
+- Latency is roughly `queueSize * bufferLength / sampleRate` plus the platform's own latency. For
+  example 4 buffers of 256 frames is about 21 ms, and 16 buffers of 1024 frames is 341 ms. A bigger
+  queue gives the synthesizer more time to deliver a buffer before a deadline is missed, at the
+  cost of latency. With a queue size of 1 the synthesizer still has one render quantum (128 frames,
+  2.7 ms) to return the next buffer.
+- `AudioSource.SetQueueSize(bufferLength, queueSize)` is for the synthesizer, on its worker
+  (typically from `MissedDeadline`, or from a worker method like the sample's `SetQueueSize`). The
+  change takes effect after a short gap, and buffers that were in flight are dropped. It throws
+  `InvalidOperationException` if no device is open. It is not on `AudioDevice`, because the
+  synthesizer decides what latency it can sustain.
+- The synthesizer and the device can be created in either order. Until both exist, the output is
+  silence. `MissedDeadline` does nothing when no source is set.
+- Only one device can be open at a time in an application. `OpenAsync` throws
+  `InvalidOperationException` if one is already open. Disposing the device allows opening another.
+- Dispose the device before its worker. If the worker is disposed first, the device closes itself.
+- A synchronous worker method that runs long (or any code that blocks the worker) stops buffers
+  from being refilled, so deadlines are missed and the output is silent for a while. This is
+  expected. A loop that awaits `Task.Yield()` is not a cure in a browser worker: it still missed many
+  deadlines in the test (see Verification status).
+- A synthesizer must not throw from `FillBuffer`. If it does, the buffer is replaced with silence
+  and the error is logged (at most once per second).
+- When the device runs out of data it plays silence, which is the simplest option and not the
+  best. This is expected to be improved.
+
+### Missed deadlines
+
+A deadline is missed when the device needs data and the queue has none. The count is in render
+quanta: one quantum is 128 frames, 2.7 ms at 48 kHz, which is what a browser asks for each time.
+On Windows the device asks for any number of frames, so the silent frames are rounded up to quanta.
+
+- The first missed quantum of an episode is reported at once, as `MissedDeadline(1)`, so there is
+  quick feedback.
+- If the next quantum is supplied, that is all.
+- If the episode lasts longer, the further missed quanta are counted and reported in one call
+  when data is available again.
+- The counts of one episode add up to its total. A synthesizer that wants the total adds them up.
+  One that wants to react quickly (for example by making the queue bigger) can do so on the first
+  call.
+- Nothing is reported until the queue has been filled for the first time after opening, or after a
+  queue size change. An episode that is still going when the queue size changes or the device closes
+  is not reported any further.
+- A one second `Spin` on the worker is about 375 quanta. While the worker is blocked the messages
+  wait in its queue, so they arrive after it is free again.
+
+### Browser requirements
+
+- `AudioDevice.OpenAsync` must be called from a user gesture (a click or key handler), and before
+  the handler's first `await`. A browser only lets a page start audio from a gesture. Chrome and
+  Edge accept any time after the user has interacted with the page, but Safari is believed to
+  require the call to be in the gesture's own call stack, so the rule is written for the strictest
+  browser. Only the creation and `resume()` of the audio context have to be in the gesture. The
+  rest of the open (loading the worklet, connecting the nodes) is asynchronous, and the context
+  stays running through it.
+- Because `OpenAsync` takes a `Worker`, the worker (and the synthesizer) must already exist when
+  the click arrives. Create them earlier, for example when the form is created. Awaiting
+  `Worker.CreateAsync` inside the click handler uses up the gesture. The `Button` control has no
+  disabled state, so the click handler should ignore (and log) a click that arrives before they
+  are ready, as the sample does.
+- If the context isn't allowed to start, it is created suspended and nothing is heard. As a safety
+  net the library resumes it at the next key press or pointer press anywhere on the page.
+- AudioWorklet is only available in a secure context: HTTPS, or `localhost`. On plain HTTP the
+  browser doesn't define `audioWorklet`, and `OpenAsync` throws an exception that says so.
+  Remember this when hosting the sample.
+- 48 kHz is supported by all modern browsers. If the browser gives a different rate the open
+  fails with an exception.
+
+## Known gaps
+
+- Underruns play silence.
+- Only 48 kHz, stereo, and output. No input, no device selection, and no volume control.
+- One device at a time and one source per worker.
+- Windows latency is about 100 ms from WinMM on top of the queue, and isn't tuned.
+- Safari and iOS haven't been tested.
+
+================================================================================
 FILE: docs/initialization.md
 ================================================================================
 # Initialization Procedure
@@ -75,10 +225,10 @@ Windows and browser targets.
 
 
 The source generator emits a `ZurfurMain.InitializeControls()` method for each project containing
-ZUI or theme files. It registers control types, concrete data-controller factories, closed generic
-control usages, property keys, and themes. Each project must declare a `static partial class
-ZurfurMain` (the generator reports `ZUI005` otherwise). See [Code generation](code-generation.md)
-for details.
+ZUI or theme files, or `[WorkerMethod]` methods. It registers control types, concrete
+data-controller factories, closed generic control usages, property keys, themes, and worker
+methods. Each such project must declare a `static partial class ZurfurMain` (the generator reports
+`ZUI005` otherwise). See [Code generation](code-generation.md) for details.
 
 ## Startup Sequence
 
@@ -88,14 +238,16 @@ for details.
 2. **Platform startup**
    - The application calls the platform-specific entry point:
      - **Windows:** `WinStart.Start(userCallback)`
-     - **Browser:** `BrowserStart.Start(canvasId, userCallback)`
-   - The callback receives the created `AppWindow`. `Loader.Init` calls
-     `ZurfurMain.MainApp()` before invoking this callback.
+     - **Browser:** `BrowserStart.Start(args, userCallback)`
+   - The callback receives the created `AppWindow`. `Loader.Init` calls the library's own
+     `ZurfurGui.ZurfurMain.MainApp()` before invoking this callback. The application's
+     `ZurfurMain.MainApp` is typically the callback.
 
 3. **Library initialization**
    - `WinStart.Start` or `BrowserStart.Start` calls `Loader.Init(...)`.
-   - `Loader.Init` initializes built-in layouts, calls the application's `ZurfurMain.MainApp()`,
-     creates an `AppWindow`, and finally invokes the platform callback with that window.
+   - `Loader.Init` initializes built-in layouts, calls the library's own
+     `ZurfurGui.ZurfurMain.MainApp()`, creates an `AppWindow`, and finally invokes the platform
+     callback with that window.
 
 4. **Generated registration**
    - `ZurfurMain.MainApp()` must call the generated `InitializeControls()` method before creating
@@ -109,10 +261,13 @@ for details.
      - registers closed generic controller usages discovered in ZUI files, resolving the base
        generic control and item controller by bare name at runtime (see
        [Loader registration and lookup](#loader-registration-and-lookup)); and
-     - registers themes.
+     - registers themes; and
+     - calls the generated `InitializeWorkers()`, which registers the project's `[WorkerMethod]`
+       methods.
    - If using third-party libraries or plugins, call their `ZurfurMain.InitializeControls()` methods
      at this stage too, before any of your own closed generic usages of their controls are
-     registered or loaded.
+     registered or loaded. A library's worker methods are registered by its `InitializeControls()`
+     as well.
 
 5. **Application logic**
    - After all required initialization methods return, the callback can create windows and controls,
@@ -120,7 +275,7 @@ for details.
 
 ## Example startup code
 
-`Loader.Init` invokes `ZurfurMain.MainApp()` for library and generated registration. The platform
+`Loader.Init` invokes the library's own `ZurfurMain.MainApp()` for its registration. The platform
 callback is separate and receives the `AppWindow` used to set up the main application control.
 For Windows:
 
@@ -151,14 +306,34 @@ public static partial class ZurfurMain
 }
 ```
 
-For browser targets, pass the canvas id and an `AppWindow` callback:
+For browser targets, pass the `Main` arguments (the first is the canvas id) and an `AppWindow`
+callback:
 
 ```csharp
-BrowserStart.Start("main", appWindow =>
+static void Main(string[] args)
 {
-    appWindow.SetMainappWindow(new MyMainForm());
-});
+    BrowserStart.Start(args, appWindow =>
+    {
+        appWindow.SetMainappWindow(new MyMainForm());
+    });
+}
 ```
+
+`Main` also runs inside each browser web worker, where the first argument is `--zurfur-worker`. In
+that mode `BrowserStart.Start` doesn't create a GUI and returns, and `MainApp` doesn't run. So
+`Main` should call `ZurfurMain.InitializeWorkers()` (which registers the worker methods) and then
+`Start`, and do nothing else heavy:
+
+```csharp
+static void Main(string[] args)
+{
+    ZurfurMain.InitializeWorkers();
+    BrowserStart.Start(args, ZurfurMain.MainApp);
+}
+```
+
+Windows needs no such call, because `InitializeControls()` calls `InitializeWorkers()`. See
+[Workers](workers.md).
 
 ## Loader and control initialization
 
@@ -332,8 +507,9 @@ FILE: docs/code-generation.md
 ## Overview
 
 This repo uses a Roslyn incremental source generator (`src/ZurfurGuiGen/GenerateZui.cs`) to turn
-ZUI and ZTH files into C#. The generator targets `netstandard2.0`, and the code it generates targets
-`.NET 10`. For the file syntax, see [ZUI and ZTH file format](zui-format.md). For the `$data`
+ZUI and ZTH files into C#. It also reads C# source to generate worker remote classes for methods
+marked with `[WorkerMethod]`. The generator targets `netstandard2.0`, and the code it generates targets
+`.NET 11`. For the file syntax, see [ZUI and ZTH file format](zui-format.md). For the `$data`
 section and binding categories, see [Property binding](property-binding.md). For how the generated
 registration code is used at startup, see [Initialization](initialization.md).
 
@@ -792,6 +968,45 @@ public partial class MainView
 }
 ```
 
+### CheckBox
+
+`CheckBox` displays a box with a text label. Set `isChecked` and `text` in ZUI. `isChecked` is data
+of type `?Bool`: `true` shows a check mark, `false` shows an empty box, and `null` shows an
+indeterminate dash. It defaults to `false`.
+
+```
+{
+    $name: "checkSave",
+    $controller: "CheckBox",
+    text: "Save automatically",
+    isChecked: true
+}
+```
+
+Clicking the box or its label changes `IsChecked`. A two-state check box toggles between `false` and
+`true`, and a `null` value becomes `true` on the next click. Set `isThreeState` to `true` to cycle
+through `false`, `true`, and `null`.
+
+`CheckBox` has no click event. Because `isChecked` is data, read or write `DataContext.IsChecked`
+and subscribe to `DataContext.PropertyChanged`:
+
+```csharp
+checkSave.DataContext.PropertyChanged += (_, e) =>
+{
+    if (e.PropertyName == "IsChecked")
+        Save = checkSave.DataContext.IsChecked == true;
+};
+```
+
+The box is styled with `boxSize`, `boxRadius`, `boxStrokeColor`, `boxFillColor`, and `markColor`. The
+theme tokens are `color.checkbox.box.stroke`, `color.checkbox.box.background` (which reacts to hover
+and pressed), and `color.checkbox.mark`. Because `isChecked` is data, it has no view property, so
+theme conditions cannot test the check state.
+
+Limitations: there is no keyboard or focus support and no disabled state. The label gap is kept when
+`text` is empty. If `isThreeState` is turned off while `IsChecked` is `null`, the box stays
+indeterminate until it is clicked.
+
 ### Scrim
 
 `Scrim` displays a themed, full-screen overlay for transient UI such as dropdowns, menus, and modal
@@ -1155,9 +1370,12 @@ pan.PanMoved += (s, e) => content.Offset += e.Delta;       // Device pixels
 pan.PanEnded += (s, e) => StartMyFlick(e.Velocity);        // Zero unless a touch/pen flicked
 ```
 
-The session stays pending until the contact moves farther than the slop from the down point along an
-enabled axis, then accepts, which cancels competing candidates (such as a child's click) and captures the
-contact. A release before that rejects, so a click can still win.
+The session stays pending until movement from the down point exceeds the slop distance. With `Axes` set to
+`Horizontal` or `Vertical`, it accepts only when movement along that axis dominates; an exact tie favors
+vertical. If movement favors the other axis, the recognizer rejects so another candidate, such as an
+ancestor pan, can accept. With `Axes` set to `Both`, either direction can start the pan. Acceptance cancels
+competing candidates (such as a child's click) and captures the contact. A release before slop is crossed
+rejects, so a click can still win.
 
 - `PanStarted` reports `SlopDelta`, the movement from the down point to where the pan started. Later
   movement arrives in `PanMoved` as `Delta`, relative to the pan start. Distances are device pixels
@@ -1644,8 +1862,9 @@ content), can have child nodes, and can be expanded, collapsed, and selected. Th
 chosen by the concrete node data type, for example `TreeView<TreeNodeText>`.
 
 The tree draws the connecting lines and the expander (a box with `+` and `-`, or a chevron) itself.
-Selection and expansion are plain flags in the node data, so the app can read and change them
-without calling the tree.
+The lines use one overlay in the scrollable content; expanders remain in each node gutter. Selection
+and expansion are plain flags in the node data, so the app can read and change them without calling
+the tree.
 
 The files are in `src/ZurfurGui/Controls/TreeView`, in the `ZurfurGui.Controls.TreeView` namespace.
 The test form is `FormTestTreeView` in the test app.
@@ -1657,7 +1876,7 @@ The test form is `FormTestTreeView` in the test app.
 | `TreeNodeText.zui` | The built-in node: an optional icon and text. |
 | `TreeNodeView.zui` | Internal. One node: a header row above a stack of child nodes. |
 | `TreeNodeRow.zui` | Internal. The header, which draws the hover and selected background. |
-| `TreeGutter.zui`, `TreeGutter.Control.cs` | Internal. Draws the lines and the expander. |
+| `TreeGutter.zui`, `TreeGutter.Control.cs` | Internal. Draws the expander. |
 
 ## Using the tree
 
@@ -1766,4 +1985,193 @@ Rules:
 - Do not set a background on the node, because the row draws the hover and selected colors.
 - A node object must appear once, in one tree, and the data must not contain cycles. These are not
   detected.
+
+================================================================================
+FILE: docs/workers.md
+================================================================================
+# Workers
+
+## Overview
+
+A worker runs code in the background so the GUI stays responsive. You write an ordinary class,
+create an instance of it inside a worker, and call its methods marked with `[WorkerMethod]`
+through a generated `<Class>Proxy` type. The object lives in the worker and keeps its state
+there. Workers look the same on every platform:
+
+```csharp
+public sealed class Hasher : IDisposable        // IDisposable or IAsyncDisposable, optional
+{
+    int mCount;                                  // state that lives in the worker
+
+    [WorkerMethod]
+    public string Hash(string text) { mCount++; ... }    // or async Task<string>
+
+    public void Dispose() { ... }                // runs on the worker when the object is deleted
+}
+
+await using var worker = await Worker.CreateAsync("hasher");
+await using var hasher = await HasherProxy.CreateAsync(worker);    // generated
+var hash = await hasher.HashAsync("hello");
+var info = await worker.GetInfoAsync();                            // info.ObjectCount == 1
+```
+
+There are no static worker methods. A singleton is an object that is created once.
+
+Rules the caller can rely on:
+
+- Every call is asynchronous and returns a `Task` or `Task<T>`, even when the method is synchronous.
+- The method may return `void`, `T`, `Task`, or `Task<T>`. `async void` is an error.
+- A worker runs one method at a time. A synchronous method blocks the worker until it returns, so
+  later calls wait their turn. An asynchronous method lets other calls run while it is awaiting.
+- All calls on a worker run on the same thread (Windows) or in the same web worker (browser).
+- A worker is only created by `Worker.CreateAsync`. The generated code never creates one, because
+  each browser worker is a complete .NET runtime.
+- `HasherProxy.CreateAsync(worker)` creates the object inside the worker and completes when its
+  constructor has run. The proxy has a `Worker` property and an `Id` property, the `long` the
+  worker assigned to the object. Ids start at 1 for each worker and are not unique across
+  workers. Only data crosses the boundary: you can't get the `Hasher` itself, only call its
+  methods.
+- A failure inside the method (or the constructor) is thrown to the caller as a `WorkerException`.
+- Only the proxy that created an object can reach it, so an object can never be used on the wrong
+  worker. Each worker has its own objects, on every platform.
+- `Worker.GetInfoAsync()` returns a `WorkerInfo` with the worker's name, its `ObjectCount`,
+  memory in use, and garbage collection counts. Use it to check that objects are deleted.
+
+## Deleting objects and workers
+
+Nothing deletes an object for you, so a forgotten `DisposeAsync` keeps it alive until its worker
+is gone.
+
+- `await proxy.DisposeAsync()` deletes the object. If the class implements `IAsyncDisposable`
+  (preferred) or `IDisposable`, that runs on the worker first, and the task completes when it has
+  finished. A `Dispose` that throws is reported as a `WorkerException`.
+- `proxy.Dispose()` deletes the object without waiting. It returns at once and the worker
+  disposes the object later. A failure of that later disposal is not reported.
+- Both can be called more than once. `await using` picks `DisposeAsync` and `using` picks
+  `Dispose`.
+- `await worker.DisposeAsync()` disposes all the objects that are left, waits for that, and then
+  stops the worker. The worker is stopped even if an object's `Dispose` throws, and the failure
+  is thrown as a `WorkerException`. It waits for the worker to get to the request, so it can
+  wait as long as the worker is busy.
+- `worker.Dispose()` stops the worker at once and does not run the objects' `Dispose` methods
+  (their memory goes with the worker). Use it for a worker that is stuck, even one whose
+  `DisposeAsync` is still waiting (that call then throws a `WorkerException`). Calling both is
+  fine.
+- Disposing an object or a worker cancels the calls that are pending on it at once: they throw
+  `OperationCanceledException`. A call made afterward throws `ObjectDisposedException`. Deleting an
+  object after its worker was disposed does nothing.
+
+## Declaring worker methods
+
+- The containing class must be a top-level, non-generic, non-static, non-abstract class that is
+  `public` or `internal`, and it needs a `public` or `internal` parameterless constructor (the
+  implicit one counts). It does not need to be `partial`, because the generator adds a separate
+  class and leaves yours alone. A class with no `[WorkerMethod]` methods gets no proxy and can't be
+  created in a worker.
+- The method must be an instance method, non-generic, not overloaded, and `public` or `internal`.
+- The generated class is named by adding `Proxy` to the class name (`Hasher` gives `HasherProxy`)
+  and is in the same namespace. It is `public` when your class is `public`, and `internal`
+  otherwise. It is an error if a type with that name already exists.
+- Each generated method is named by adding `Async` to the method name, so `Hash` becomes
+  `HashAsync`, because every call is asynchronous. A name that already ends in `Async` is kept as
+  it is. Two worker methods in one class can't produce the same generated name, so `Hash` and
+  `HashAsync` together are an error. The names `CreateAsync` and `DisposeAsync` belong to the
+  proxy, so a worker method can't generate them.
+- Parameters and results can use MemoryPack built-in types, including primitives, enums, unmanaged
+  structs, arrays, and supported standard collections. Custom types can be used when decorated with
+  `[MemoryPackable]`. Types nested in collections must also be supported. `ref`, `out`, and `in` are
+  not allowed. Other types, such as delegates, events, and controls, are errors.
+- A parameter can't be named `cancellationToken`.
+- A method can have at most 8 parameters, because they are sent as a tuple. Group more into a
+  `[MemoryPackable]` type.
+- Add `using` for the class's namespace to use the generated class from another namespace.
+
+MemoryPackable types must meet MemoryPack's source-generation requirements, such as being
+`partial`. MemoryPack reports errors for invalid declarations at build time.
+
+```csharp
+[MemoryPackable]
+public partial class HashRequest
+{
+    public string Text { get; set; } = "";
+}
+```
+
+Each generated method takes the same parameters as the original plus an optional
+`CancellationToken`. The proxy is a handle to one object. Create as many objects as you like in a
+worker, each with its own proxy and its own state.
+
+## Cancellation
+
+Cancelling the token passed to a call makes the caller stop waiting and throw
+`OperationCanceledException`. The worker is not interrupted. It keeps running the method and the
+result is ignored. A call that was already queued behind a long method still runs later. Disposing
+the object or worker cancels pending calls in the same way (see above). Nothing is sent to the
+worker, so work that is already running there finishes and its result is dropped.
+
+## Platform differences and known gaps
+
+- **Static data.** A browser worker is a separate .NET runtime, so every static field is duplicated
+  per worker and per the main application. On Windows a worker is a thread in the same process, so
+  statics are shared. A method that depends on statics behaves differently on the two platforms and
+  is not thread safe on Windows. The generator does not detect this. Keep per-worker state in the
+  remote object itself, which belongs to one worker on every platform. If you need a static, use
+  thread local storage (`[ThreadStatic]` or `ThreadLocal<T>`) so each worker gets its own on both
+  platforms, and initialize it lazily because a `[ThreadStatic]` initializer runs only for the
+  first thread.
+- **Memory sharing.** Arguments and results are copied through the worker codec on every
+  platform, so a worker never sees or changes a caller's array, and the caller never sees the
+  worker's. Dictionary comparers are not preserved.
+- **No GUI on a worker.** Creating a `View` on a worker throws. Do not touch controls from a
+  worker method. A browser worker has no canvas.
+- **Cost.** Each browser worker downloads and boots its own .NET runtime, which takes a few hundred
+  milliseconds. Create few workers, and keep them.
+- **Cancellation** only abandons the wait (see above). It doesn't reach the worker, and a
+  `CreateAsync` call can't be cancelled.
+- **Deleting doesn't wait for running calls.** An asynchronous method that is awaiting when its
+  object is deleted continues against a disposed object, because the worker runs other requests
+  while it awaits. Its caller has already been cancelled. A synchronous method that is already
+  running finishes before the delete runs.
+- **Disposing a worker** with `DisposeAsync` waits for the worker to get to the request, so it can
+  wait forever on a worker that is stuck. Use `Dispose` for that.
+- **`proxy.Dispose()`** doesn't wait and doesn't report a failure of the object's `Dispose`.
+- **No constructor parameters.** The object is created with its parameterless constructor. Send
+  the starting data in a call after `CreateAsync`.
+- **Browser worker boot.** The worker runs the application's `Main` with the arguments
+  `--zurfur-worker <name>`. `Main` must call `ZurfurMain.InitializeWorkers()` and then
+  `BrowserStart.Start` and do nothing heavy.
+- **Nested workers.** A worker can't create another worker in the browser.
+- **Where worker methods can live.** In the application's assembly or in a library it
+  references. Each project registers its own worker methods, and an application registers the
+  libraries' (see Application setup).
+
+## Application setup
+
+A Windows application needs nothing beyond `WinStart.Start`. A browser application needs two things:
+
+- `Program.Main` must call `ZurfurMain.InitializeWorkers()` and then
+  `BrowserStart.Start(args, ZurfurMain.MainApp)` and do nothing else heavy. `Main` runs again
+  inside every web worker, where `Start` creates no GUI and returns. A web worker doesn't run
+  `MainApp`, so `InitializeWorkers` is what registers its worker methods.
+- `index.html` must set `globalThis.ZurfurGui.dotnetUrl = import.meta.resolve(FRAMEWORK)` after it
+  evaluates `GetBrowserStartScript()`. A Blob worker can't see the page's import map, so it needs
+  the fingerprinted `dotnet.js` URL. `BrowserStart.js` falls back to `./_framework/dotnet.js` when
+  it isn't set. See `samples/TestApp/TestApp.Browser/wwwroot/index.html`.
+
+Worker methods are registered by the generated `ZurfurMain.InitializeWorkers()`, so a project with
+`[WorkerMethod]` methods needs a `ZurfurMain` class like any other project (the generator reports
+`ZUI005` otherwise). `ZurfurMain.InitializeControls()` calls it, so a Windows application, and a
+browser application's main thread, need no extra code.
+
+If a library has worker methods, call its `InitializeWorkers()` from the application's. Implement
+the optional partial method that the generator declares in your `ZurfurMain`. The call is removed
+if you don't implement it:
+
+```csharp
+public static partial class ZurfurMain
+{
+    static partial void InitializeLibraryWorkers()
+        => ThirdPartyDll.ZurfurMain.InitializeWorkers();
+}
+```
 

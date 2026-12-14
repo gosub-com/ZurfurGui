@@ -1,0 +1,145 @@
+{
+    $controller: "FormTestSynthesizer",
+    $namespace: "TestApp",
+    $use: [ "ZurfurGui.Controls.ComboBox" ],
+    $layout: "Dock",
+    $padding: "left:12,top:12,right:12,bottom:12",
+    $content: [
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $content: [
+                {
+                    $controller: "TextView",
+                    text: [ "Buffer length:" ],
+                    $align: "horizontal:left,vertical:center"
+                },
+                {
+                    $name: "comboBufferLength",
+                    $controller: "ComboBox<ComboBoxItemText>",
+                    $align: "horizontal:left",
+                    items: [
+                        { text: [ "128" ] },
+                        { text: [ "256" ] },
+                        { text: [ "512" ] },
+                        { text: [ "1024" ] }
+                    ],
+                    selectedIndex: 3
+                },
+                {
+                    $controller: "TextView",
+                    text: [ "Queue size:" ],
+                    $margin: "left:12",
+                    $align: "horizontal:left,vertical:center"
+                },
+                {
+                    $name: "comboQueueSize",
+                    $controller: "ComboBox<ComboBoxItemText>",
+                    $align: "horizontal:left",
+                    items: [
+                        { text: [ "1" ] },
+                        { text: [ "2" ] },
+                        { text: [ "3" ] },
+                        { text: [ "4" ] },
+                        { text: [ "5" ] },
+                        { text: [ "6" ] },
+                        { text: [ "7" ] }
+                    ],
+                    selectedIndex: 3
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonStartAudio",
+                    $controller: "Button",
+                    text: "Start Audio Device"
+                },
+                {
+                    $name: "buttonStopAudio",
+                    $controller: "Button",
+                    text: "Stop Audio Device"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonStartBeep",
+                    $controller: "Button",
+                    text: "Start Beep"
+                },
+                {
+                    $name: "buttonStopBeep",
+                    $controller: "Button",
+                    text: "Stop Beep"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
+                {
+                    $name: "buttonSpin",
+                    $controller: "Button",
+                    text: "Spin 1000"
+                },
+                {
+                    $name: "buttonYield",
+                    $controller: "Button",
+                    text: "Yield 1000"
+                },
+                {
+                    $name: "buttonDelay",
+                    $controller: "Button",
+                    text: "Delay 1000"
+                },
+                {
+                    $name: "buttonClearMissed",
+                    $controller: "Button",
+                    text: "Clear Missed"
+                },
+                {
+                    $name: "buttonClearLog",
+                    $controller: "Button",
+                    text: "Clear Log"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $margin: "top:12,bottom:4",
+            $content: [
+                {
+                    $name: "statusText",
+                    $controller: "TextView",
+                    text: [ "Starting..." ]
+                }
+            ]
+        },
+        {
+            $name: "eventLog",
+            $controller: "ScrollViewer",
+            autoScrollToEnd: true,
+            $backgroundColor: "${color.input.background}",
+            $borderWidth: "${stroke.width.default}",
+            $borderColor: "${color.input.stroke}",
+            $content: [
+                {
+                    $name: "eventLogText",
+                    $controller: "TextView",
+                    text: []
+                }
+            ]
+        }
+    ]
+}
