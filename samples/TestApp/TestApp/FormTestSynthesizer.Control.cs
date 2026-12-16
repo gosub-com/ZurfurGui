@@ -21,7 +21,7 @@ public partial class FormTestSynthesizer
     // to play it out.  There is no event to wait for.
     const int RAMP_DOWN_WAIT_MS = 200;
 
-    static readonly int[] s_bufferLengths = [128, 256, 512, 1024];
+    static readonly int[] s_bufferLengths = [128, 256, 384, 512, 768, 1024];
 
     readonly CancellationTokenSource _pollingCancellation = new();
     Worker? _worker;
@@ -229,13 +229,13 @@ public partial class FormTestSynthesizer
     int SelectedBufferLength()
     {
         var index = comboBufferLength.DataContext.SelectedIndex;
-        return s_bufferLengths[Math.Clamp(index ?? 3, 0, s_bufferLengths.Length - 1)];
+        return s_bufferLengths[Math.Clamp(index ?? 5, 0, s_bufferLengths.Length - 1)];
     }
 
-    // The queue size selected in the combo box, which lists 1 to 7
+    // The queue size selected in the combo box, which lists 1 to 16
     int SelectedQueueSize()
     {
-        return Math.Clamp((comboQueueSize.DataContext.SelectedIndex ?? 3) + 1, 1, 7);
+        return Math.Clamp((comboQueueSize.DataContext.SelectedIndex ?? 3) + 1, 1, 16);
     }
 
     // 4x per second, shows what the worker and the synthesizer report

@@ -21,10 +21,12 @@
                     items: [
                         { text: [ "128" ] },
                         { text: [ "256" ] },
+                        { text: [ "384" ] },
                         { text: [ "512" ] },
+                        { text: [ "768" ] },
                         { text: [ "1024" ] }
                     ],
-                    selectedIndex: 3
+                    selectedIndex: 5
                 },
                 {
                     $controller: "TextView",
@@ -43,7 +45,16 @@
                         { text: [ "4" ] },
                         { text: [ "5" ] },
                         { text: [ "6" ] },
-                        { text: [ "7" ] }
+                        { text: [ "7" ] },
+                        { text: [ "8" ] },
+                        { text: [ "9" ] },
+                        { text: [ "10" ] },
+                        { text: [ "11" ] },
+                        { text: [ "12" ] },
+                        { text: [ "13" ] },
+                        { text: [ "14" ] },
+                        { text: [ "15" ] },
+                        { text: [ "16" ] }
                     ],
                     selectedIndex: 3
                 }

@@ -84,7 +84,7 @@ synthesizer behaves the same on both.
 public sealed class Synthesizer : IAudioSource, IDisposable
 {
     public Synthesizer() => AudioSource.Set(this);     // runs on the worker
-    public void FillBuffer(float[] buffer) { /* interleaved stereo */ }
+    public void FillBuffer(Span<float> left, Span<float> right) { /* one channel each */ }
     public void MissedDeadline(int count) { }
     public void Dispose() => AudioSource.Set(null);
 
@@ -120,9 +120,10 @@ All audio types are in the `ZurfurGui.Audio` namespace.
 | `AudioSource` | worker | `Set`, `SampleRate`, `BufferLength`, `QueueSize`, `SetQueueSize`. |
 | `AudioDevice` | UI | `OpenAsync(worker, sampleRate, bufferLength, queueSize)` and `DisposeAsync`. |
 
-`FillBuffer(float[] buffer)` must fill the whole array with interleaved stereo samples (left,
-right, left, right, and so on). Its length is `2 * AudioSource.BufferLength`. The platform owns and
-recycles the array, so don't keep a reference to it.
+`FillBuffer(Span<float> left, Span<float> right)` must fill both spans completely. Each has
+`AudioSource.BufferLength` samples (one per frame), and their contents on entry are undefined. The
+two spans are usually the two halves of one block of memory, which the platform owns and recycles,
+so they can't be kept (a `Span` can't be stored in a field anyway).
 
 `MissedDeadline(int count)` says that the device ran out of data and played silence (see Missed
 deadlines).
@@ -136,7 +137,7 @@ Rules the caller can rely on:
 - The sample rate is 48000. `OpenAsync` throws `ArgumentOutOfRangeException` for any other rate.
   Read `AudioSource.SampleRate` in `FillBuffer`, not in the constructor, because the device may
   not be open yet.
-- The buffer length (frames per buffer) must be 128, 256, 512, or 1024, and the queue size
+- The buffer length (frames per buffer) must be 128, 256, 384, 512, 768, or 1024. The queue size
   (buffers in circulation) must be 1 to 16. Anything else throws
   `ArgumentOutOfRangeException`.
 - Latency is roughly `queueSize * bufferLength / sampleRate` plus the platform's own latency. For
@@ -146,9 +147,9 @@ Rules the caller can rely on:
   2.7 ms) to return the next buffer.
 - `AudioSource.SetQueueSize(bufferLength, queueSize)` is for the synthesizer, on its worker
   (typically from `MissedDeadline`, or from a worker method like the sample's `SetQueueSize`). The
-  change takes effect after a short gap, and buffers that were in flight are dropped. It throws
-  `InvalidOperationException` if no device is open. It is not on `AudioDevice`, because the
-  synthesizer decides what latency it can sustain.
+  active platform applies the change, and handling of already-generated buffers is platform-specific.
+  It throws `InvalidOperationException` if no device is open. It is not on `AudioDevice`, because
+  the synthesizer decides what latency it can sustain.
 - The synthesizer and the device can be created in either order. Until both exist, the output is
   silence. `MissedDeadline` does nothing when no source is set.
 - Only one device can be open at a time in an application. `OpenAsync` throws
@@ -158,8 +159,8 @@ Rules the caller can rely on:
   from being refilled, so deadlines are missed and the output is silent for a while. This is
   expected. A loop that awaits `Task.Yield()` is not a cure in a browser worker: it still missed many
   deadlines in the test (see Verification status).
-- A synthesizer must not throw from `FillBuffer`. If it does, the buffer is replaced with silence
-  and the error is logged (at most once per second).
+- A synthesizer must not throw from `FillBuffer`. If it does, both channels are replaced with
+  silence and the error is logged (at most once per second).
 - When the device runs out of data it plays silence, which is the simplest option and not the
   best. This is expected to be improved.
 

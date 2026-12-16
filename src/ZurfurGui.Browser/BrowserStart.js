@@ -277,6 +277,8 @@ globalThis.ZurfurGui.workerBoot = function () {
     let audioExports = null;    // AudioEntry: Attach, Detach, Fill, MissedDeadline
     let audio = null;           // The attached audio device: { port, gen, bufferLength, queueSize }
     let heapViewF32 = null;     // api.localHeapViewF32: a view of the .NET heap (see audioFillBuffer)
+    let audioFilling = false;
+    let pendingAudioConfig = null;
 
     // One message and one transfer list for every buffer that goes to the worklet.  postMessage
     // serializes them during the call, so they can be reused without allocating.
@@ -288,13 +290,16 @@ globalThis.ZurfurGui.workerBoot = function () {
     self.ZurfurGui = {
         // The synthesizer changed the queue size.  Tell the worklet and start a new pool.
         audioSetQueueSize: function (bufferLength, queueSize) {
+            if (bufferLength < 128 || bufferLength % 128 !== 0)
+                throw new RangeError("The buffer length must be at least 128 and a multiple of 128");
             if (audio === null)
                 return;
-            audio.gen++;
-            audio.bufferLength = bufferLength;
-            audio.queueSize = queueSize;
-            audio.port.postMessage({ type: "config", gen: audio.gen, bufferLength: bufferLength, queueSize: queueSize });
-            audioSendPool();
+            if (audioFilling) {
+                // Post the buffer currently being filled before changing generations.
+                pendingAudioConfig = { bufferLength: bufferLength, queueSize: queueSize };
+                return;
+            }
+            audioApplyQueueSize(bufferLength, queueSize);
         }
     };
 
@@ -304,9 +309,41 @@ globalThis.ZurfurGui.workerBoot = function () {
     // The block is unmanaged memory in the WebAssembly memory, and a buffer can't be transferred
     // out of that memory, so this copy is the only one.
     function audioFillBuffer(data) {
-        const start = audioExports.Fill() >>> 2;
-        const heap = heapViewF32();     // After Fill, because the synthesizer can grow the memory
-        data.set(heap.subarray(start, start + data.length));
+        audioFilling = true;
+        try {
+            const start = audioExports.Fill() >>> 2;
+            const heap = heapViewF32(); // After Fill, because the synthesizer can grow the memory
+            data.set(heap.subarray(start, start + data.length));
+        }
+        finally {
+            audioFilling = false;
+        }
+    }
+
+    // Start the new generation after any buffer already in FillBuffer has been posted.
+    function audioApplyQueueSize(bufferLength, queueSize) {
+        if (audio === null)
+            return;
+        audio.gen++;
+        audio.bufferLength = bufferLength;
+        audio.queueSize = queueSize;
+        audio.port.postMessage({
+            type: "config",
+            gen: audio.gen,
+            bufferLength: bufferLength,
+            queueSize: queueSize
+        });
+        audioSendPool();
+    }
+
+    // Apply the latest reconfiguration requested from inside the synthesizer's FillBuffer call.
+    function audioApplyPendingQueueSize() {
+        if (pendingAudioConfig === null)
+            return false;
+        const config = pendingAudioConfig;
+        pendingAudioConfig = null;
+        audioApplyQueueSize(config.bufferLength, config.queueSize);
+        return true;
     }
 
     // Sends a filled buffer to the worklet, giving up ownership of it
@@ -322,10 +359,20 @@ globalThis.ZurfurGui.workerBoot = function () {
     // Allocates the buffers of the current generation, fills them, and sends them to the worklet.
     // This is the only place a buffer is allocated, so buffers circulate without garbage.
     function audioSendPool() {
-        for (let i = 0; i < audio.queueSize; i++) {
-            const data = new Float32Array(2 * audio.bufferLength);
+        const targetAudio = audio;
+        if (targetAudio === null)
+            return;
+        const generation = targetAudio.gen;
+        const bufferLength = targetAudio.bufferLength;
+        const queueSize = targetAudio.queueSize;
+        for (let i = 0; i < queueSize; i++) {
+            const data = new Float32Array(2 * bufferLength);
             audioFillBuffer(data);
-            audioPostBuffer(audio.port, audio.gen, data);
+            audioPostBuffer(targetAudio.port, generation, data);
+            if (audio !== targetAudio || targetAudio.gen !== generation)
+                return;
+            if (audioApplyPendingQueueSize())
+                return;
         }
     }
 
@@ -336,10 +383,11 @@ globalThis.ZurfurGui.workerBoot = function () {
         const message = e.data;
         try {
             if (message.type === "buffer") {
-                // A buffer of an older generation belongs to a queue that was replaced
+                // A returned old-generation buffer has played; don't reuse its old size.
                 if (message.gen === audio.gen) {
                     audioFillBuffer(message.data);
                     audioPostBuffer(port, message.gen, message.data);
+                    audioApplyPendingQueueSize();
                 }
             }
             else if (message.type === "missed") {
@@ -354,6 +402,7 @@ globalThis.ZurfurGui.workerBoot = function () {
     function audioAttach(message) {
         if (audio !== null)
             audio.port.close();
+        pendingAudioConfig = null;
         const port = message.port;
         audio = { port: port, gen: 1, bufferLength: message.bufferLength, queueSize: message.queueSize };
         port.onmessage = (e) => audioPortMessage(port, e);
@@ -366,6 +415,7 @@ globalThis.ZurfurGui.workerBoot = function () {
             return;
         audio.port.close();
         audio = null;
+        pendingAudioConfig = null;
         audioExports.Detach();
     }
 
@@ -535,12 +585,15 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
             super();
             this.audioPort = null;      // The channel to the worker
             this.detached = false;
-            this.queue = [];            // Buffers that are ready, in order
+            this.queue = [];            // Ready buffers, kept in generation order
+            this.queueGenerations = []; // Generation for each buffer at the same queue index
             this.current = null;        // The buffer being played and the frame to play next
+            this.currentGen = 0;        // Generation of current (which may outlive a config)
             this.position = 0;
             this.gen = 1;               // Changes when the worker changes the queue size
             this.queueSize = 1;
             this.primed = false;        // True once queueSize buffers of this generation have arrived
+            this.primingBuffers = 0;    // Only buffers of the current generation count toward priming
             this.missing = false;       // The previous quantum was missed
             this.pending = 0;           // Quanta missed in this episode and not yet reported
 
@@ -548,6 +601,7 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
             // postMessage serializes them during the call, so they can be reused.
             this.returnMessage = { type: "buffer", gen: 0, data: null };
             this.returnTransfer = [null];
+            this.missMessage = { type: "missed", count: 0 };
 
             // The main thread attaches the channel through the node's own port
             this.port.onmessage = (e) => {
@@ -558,11 +612,15 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
                     this.audioPort.onmessage = (e2) => this.onAudioMessage(e2.data);
                 }
                 else if (message.type === "detach") {
+                    this.port.onmessage = null;
                     this.detached = true;
-                    if (this.audioPort !== null)
+                    if (this.audioPort !== null) {
+                        this.audioPort.onmessage = null;
                         this.audioPort.close();
+                    }
                     this.audioPort = null;
                     this.queue.length = 0;
+                    this.queueGenerations.length = 0;
                     this.current = null;
                 }
             };
@@ -571,22 +629,23 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
         // A message from the worker.  Must not do heavy work.
         onAudioMessage(message) {
             if (message.type === "buffer") {
-                // A buffer of an older generation belongs to a queue that was replaced
-                if (message.gen !== this.gen)
+                // Keep generated audio from retired pools; only an impossible future gen is stale.
+                if (message.gen > this.gen)
                     return;
                 this.queue.push(message.data);
-                if (!this.primed && this.queue.length >= this.queueSize)
-                    this.primed = true;
+                this.queueGenerations.push(message.gen);
+                if (message.gen === this.gen && !this.primed) {
+                    this.primingBuffers++;
+                    if (this.primingBuffers >= this.queueSize)
+                        this.primed = true;
+                }
             }
             else if (message.type === "config") {
-                // Start over with the new queue.  Buffers in flight are dropped and the change
-                // is not a miss, because the synthesizer asked for it.
+                // Keep old audio in the FIFO; only reset priming for the newly allocated pool.
                 this.gen = message.gen;
                 this.queueSize = message.queueSize;
-                this.queue.length = 0;
-                this.current = null;
-                this.position = 0;
                 this.primed = false;
+                this.primingBuffers = 0;
                 this.missing = false;
                 this.pending = 0;
             }
@@ -595,33 +654,41 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
         // Called for each render quantum.  Allocates nothing but the small view objects that
         // subarray makes, and the message that returns a buffer (which can't be avoided).
         process(inputs, outputs) {
-            const output = outputs[0];
-            const left = output[0];
-            const right = output.length > 1 ? output[1] : null;
-            const length = left.length;
-
             if (this.detached)
                 return false;
 
+            const output = outputs[0];
+            if (!output || output.length === 0)
+                return true;
+            const left = output[0];
+            if (!left || left.length === 0)
+                return true;
+            const right = output.length > 1 ? output[1] || null : null;
+            const length = left.length;
+
             let i = 0;
-            if (this.primed) {
+            if (this.current !== null || this.queue.length > 0) {
                 while (i < length) {
                     if (this.current === null) {
                         if (this.queue.length === 0)
                             break;
+                        if (this.queueGenerations[0] === this.gen && !this.primed)
+                            break;
                         this.current = this.queue.shift();
+                        this.currentGen = this.queueGenerations.shift();
                         this.position = 0;
                     }
                     const data = this.current;
                     const frames = data.length >> 1;
                     const count = Math.min(length - i, frames - this.position);
 
-                    // The left channel is the first half of the buffer and the right channel is
-                    // the second half, so each is one native copy
                     const start = this.position;
-                    left.set(data.subarray(start, start + count), i);
-                    if (right !== null)
-                        right.set(data.subarray(frames + start, frames + start + count), i);
+                    for (let j = 0; j < count; j++)
+                        left[i + j] = data[start + j];
+                    if (right !== null) {
+                        for (let j = 0; j < count; j++)
+                            right[i + j] = data[frames + start + j];
+                    }
                     i += count;
                     this.position += count;
 
@@ -629,12 +696,13 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
                     // return the next buffer: the buffer goes back the moment it is used up.
                     if (this.position >= frames) {
                         this.current = null;
-                        this.returnMessage.gen = this.gen;
+                        this.returnMessage.gen = this.currentGen;
                         this.returnMessage.data = data;
                         this.returnTransfer[0] = data.buffer;
                         this.audioPort.postMessage(this.returnMessage, this.returnTransfer);
                         this.returnMessage.data = null;
                         this.returnTransfer[0] = null;
+                        this.currentGen = 0;
                     }
                 }
             }
@@ -652,8 +720,10 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
             else if (this.missing) {
                 // The episode is over.  The first miss was already reported.
                 this.missing = false;
-                if (this.pending > 0)
-                    this.audioPort.postMessage({ type: "missed", count: this.pending });
+                if (this.pending > 0) {
+                    this.missMessage.count = this.pending;
+                    this.audioPort.postMessage(this.missMessage);
+                }
                 this.pending = 0;
             }
             return true;
@@ -663,7 +733,8 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
         countMiss() {
             if (!this.missing) {
                 this.missing = true;
-                this.audioPort.postMessage({ type: "missed", count: 1 });
+                this.missMessage.count = 1;
+                this.audioPort.postMessage(this.missMessage);
             }
             else {
                 this.pending++;
@@ -678,6 +749,8 @@ globalThis.ZurfurGui.audioWorkletSource = function () {
 // from one, and Safari wants it in the handler itself): the AudioContext is created and resumed
 // there.  What follows doesn't need the gesture.
 globalThis.ZurfurGui.openAudio = async function (workerId, sampleRate, bufferLength, queueSize) {
+    if (bufferLength < 128 || bufferLength % 128 !== 0)
+        throw new RangeError("The buffer length must be at least 128 and a multiple of 128");
     const zg = globalThis.ZurfurGui;
     const AudioContextClass = globalThis.AudioContext ?? globalThis.webkitAudioContext;
     if (!AudioContextClass)
@@ -690,6 +763,7 @@ globalThis.ZurfurGui.openAudio = async function (workerId, sampleRate, bufferLen
         throw new Error(`Worker ${workerId} does not exist`);
 
     const context = new AudioContextClass({ sampleRate: sampleRate, latencyHint: "interactive" });
+    let resumeListener = null;
     // Not awaited: in a browser that blocks audio this promise stays pending until a gesture
     context.resume().catch(() => { });
     try {
@@ -723,20 +797,27 @@ globalThis.ZurfurGui.openAudio = async function (workerId, sampleRate, bufferLen
         // gesture) is resumed by the next press anywhere on the page.
         if (context.state !== "running") {
             console.warn(`Audio context is ${context.state}.  It will start at the next key or pointer press.`);
-            const resume = () => {
-                document.removeEventListener("pointerdown", resume, true);
-                document.removeEventListener("keydown", resume, true);
+            resumeListener = () => {
+                document.removeEventListener("pointerdown", resumeListener, true);
+                document.removeEventListener("keydown", resumeListener, true);
+                resumeListener = null;
                 context.resume().catch(() => { });
             };
-            document.addEventListener("pointerdown", resume, true);
-            document.addEventListener("keydown", resume, true);
+            document.addEventListener("pointerdown", resumeListener, true);
+            document.addEventListener("keydown", resumeListener, true);
         }
 
         const id = zg.nextAudioId++;
-        zg.audios.set(id, { context: context, node: node, workerId: workerId });
+        zg.audios.set(id, {
+            context: context, node: node, workerId: workerId, resumeListener: resumeListener
+        });
         return id;
     }
     catch (err) {
+        if (resumeListener !== null) {
+            document.removeEventListener("pointerdown", resumeListener, true);
+            document.removeEventListener("keydown", resumeListener, true);
+        }
         context.close().catch(() => { });
         throw err;
     }
@@ -749,6 +830,11 @@ globalThis.ZurfurGui.closeAudio = async function (audioId) {
     const audio = zg.audios.get(audioId);
     if (!audio)
         return;
+    if (audio.resumeListener !== null) {
+        document.removeEventListener("pointerdown", audio.resumeListener, true);
+        document.removeEventListener("keydown", audio.resumeListener, true);
+        audio.resumeListener = null;
+    }
     zg.audios.delete(audioId);
     const entry = zg.workers.get(audio.workerId);
     if (entry)

@@ -69,7 +69,7 @@ Rules the caller can rely on:
 - The sample rate is 48000. `OpenAsync` throws `ArgumentOutOfRangeException` for any other rate.
   Read `AudioSource.SampleRate` in `FillBuffer`, not in the constructor, because the device may
   not be open yet.
-- The buffer length (frames per buffer) must be 128, 256, 512, or 1024, and the queue size
+- The buffer length (frames per buffer) must be 128, 256, 384, 512, 768, or 1024. The queue size
   (buffers in circulation) must be 1 to 16. Anything else throws
   `ArgumentOutOfRangeException`.
 - Latency is roughly `queueSize * bufferLength / sampleRate` plus the platform's own latency. For
@@ -79,9 +79,9 @@ Rules the caller can rely on:
   2.7 ms) to return the next buffer.
 - `AudioSource.SetQueueSize(bufferLength, queueSize)` is for the synthesizer, on its worker
   (typically from `MissedDeadline`, or from a worker method like the sample's `SetQueueSize`). The
-  change takes effect after a short gap, and buffers that were in flight are dropped. It throws
-  `InvalidOperationException` if no device is open. It is not on `AudioDevice`, because the
-  synthesizer decides what latency it can sustain.
+  active platform applies the change, and handling of already-generated buffers is platform-specific.
+  It throws `InvalidOperationException` if no device is open. It is not on `AudioDevice`, because
+  the synthesizer decides what latency it can sustain.
 - The synthesizer and the device can be created in either order. Until both exist, the output is
   silence. `MissedDeadline` does nothing when no source is set.
 - Only one device can be open at a time in an application. `OpenAsync` throws
@@ -224,7 +224,7 @@ the node, disconnects, and awaits `context.close()`.
 | main to worker | `audioAttach` | transfers `port1`, carries the initial configuration |
 | main to worker | `audioDetach` | stop the pump, close the port, reset `AudioSource` |
 | main to node | `attach`, `detach` | transfers `port2`; `detach` closes it |
-| worker to worklet | `config` | `{ gen, bufferLength, queueSize }`, clears the worklet queue |
+| worker to worklet | `config` | `{ gen, bufferLength, queueSize }`, starts a new pool without clearing queued audio |
 | worker to worklet | `buffer` | `{ gen, data }`, a `Float32Array` of `2 * bufferLength`, transferred. The left channel is the first half and the right channel is the second half (not interleaved) |
 | worklet to worker | `buffer` | the same array coming back after it was fully copied |
 | worklet to worker | `missed` | `{ count }`, at the start (1) and end (further misses) of an episode |
@@ -239,11 +239,16 @@ the current buffer and read position, a generation number, a primed flag, and th
 Each `process()` call copies as many frames as the output array has (not assuming 128), across
 buffers. Because a buffer is planar, each channel is one native `TypedArray.set` of a `subarray`
 (and silence is `fill(0)`), with no per sample loop in JavaScript. If the output has only one
-channel, only the left channel is written. The moment the last frame of a
-buffer is copied it is posted back to the worker, which is what gives a queue size of 1 a full
-quantum for the worker to return the next buffer. A `config` message clears the queue and takes the
-new generation, and a buffer with another generation is dropped. `process()` always returns `true`
-until detached.
+channel, only the left channel is written. The moment the last frame of a buffer is copied it is
+posted back to the worker, which is what gives a queue size of 1 a full quantum for the worker to
+return the next buffer.
+
+A `config` message preserves the current buffer and FIFO, so every already-generated buffer plays in
+order, even across repeated changes. Only buffers from the latest generation count toward priming
+its configured queue size; older queued audio does not count toward the new pool. A completed buffer
+is returned with its own generation. The worker refills it only if that generation is still current,
+so old-size buffers are discarded only after their audio has played. `process()` always returns
+`true` until detached.
 
 The worker pump is inside `workerBoot`. It handles `audioAttach` and `audioDetach`, fills a
 returned buffer through `AudioEntry.Fill`, and posts it back. It defines

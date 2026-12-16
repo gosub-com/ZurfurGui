@@ -54,9 +54,9 @@ public static class AudioSource
 
     /// <summary>
     /// Changes the buffer length and queue size of the open device.  Call it on the worker,
-    /// typically from <see cref="IAudioSource.MissedDeadline"/>.  The change takes effect after
-    /// a short gap, and buffers that were in flight are dropped.  Throws
-    /// <see cref="ArgumentOutOfRangeException"/> for values that are not allowed and
+    /// typically from <see cref="IAudioSource.MissedDeadline"/>.  The active platform backend
+    /// determines when the change takes effect and how already-generated buffers are handled.
+    /// Throws <see cref="ArgumentOutOfRangeException"/> for invalid values and
     /// <see cref="InvalidOperationException"/> when no device is open for this worker.
     /// </summary>
     public static void SetQueueSize(int bufferLength, int queueSize)
@@ -72,10 +72,10 @@ public static class AudioSource
     // Throws if the buffer length or queue size is not one of the allowed values
     internal static void Validate(int bufferLength, int queueSize)
     {
-        if (bufferLength != 128 && bufferLength != 256 && bufferLength != 512
-            && bufferLength != 1024)
+        if (bufferLength != 128 && bufferLength != 256 && bufferLength != 384
+            && bufferLength != 512 && bufferLength != 768 && bufferLength != 1024)
             throw new ArgumentOutOfRangeException(nameof(bufferLength), bufferLength,
-                "The buffer length must be 128, 256, 512, or 1024");
+                "The buffer length must be 128, 256, 384, 512, 768, or 1024");
         if (queueSize < 1 || queueSize > 16)
             throw new ArgumentOutOfRangeException(nameof(queueSize), queueSize,
                 "The queue size must be 1 to 16");

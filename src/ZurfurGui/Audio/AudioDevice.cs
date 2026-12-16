@@ -37,9 +37,9 @@ public sealed class AudioDevice : IAsyncDisposable
 
     /// <summary>
     /// Opens the audio device for the worker.  The sample rate must be 48000, the buffer length
-    /// (frames per buffer) 128, 256, 512, or 1024, and the queue size (buffers in circulation)
-    /// 1 to 16, or <see cref="ArgumentOutOfRangeException"/> is thrown.  Latency is roughly
-    /// queueSize * bufferLength / sampleRate plus the platform's own latency.  Throws
+    /// (frames per buffer) 128, 256, 384, 512, 768, or 1024, and the queue size (buffers in
+    /// circulation) 1 to 16, or <see cref="ArgumentOutOfRangeException"/> is thrown.  Latency is
+    /// roughly queueSize * bufferLength / sampleRate plus the platform's own latency.  Throws
     /// <see cref="InvalidOperationException"/> if a device is already open.  Dispose the device
     /// before its worker.
     /// </summary>
