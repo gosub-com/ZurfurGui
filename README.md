@@ -25,6 +25,7 @@ on ZurfurGui's MDV architecture, ZUI JSON5 syntax, and controls:
 
 - [Architecture](docs/architecture.md) — **MDV** architecture overview and documentation map
 - [Controls](docs/controls.md) — basic application setup and control usage
+- [Windows, Dialogs, and the Main App Window](docs/windows-and-dialogs.md) - The main app window, floating windows, modal dialogs, and message boxes
 - [ZUI Format](docs/zui-format.md) — ZUI/ZTH file syntax and naming conventions
 - [Code Generation](docs/code-generation.md) — Source generator behavior, outputs, and diagnostics
 - [Initialization](docs/initialization.md) — Startup and initialization procedure for applications using

@@ -169,6 +169,7 @@ Each fact has one owning document. Other documents link to it rather than repeat
 | [Gesture recognizer](gesture-recognizer.md) | Gesture recognition details. |
 | [Styles and themes](styles-and-themes.md) | `.zth` tokens, theme activation and resolution. |
 | [Controls](controls.md) | The built-in control set and how to use it. |
+| [Windows and dialogs](windows-and-dialogs.md) | `AppWindow` layers, floating windows, modal dialogs, `ShowDialog`, `ShowMessageBox`. |
 | [Workers](workers.md) | Background workers: `Worker`, `[WorkerMethod]`, thread and web worker implementations, known gaps. |
 | [Audio](audio.md) | Stereo audio output from a synthesizer on a worker: `IAudioSource`, `AudioDevice`, browser requirements. |
 | [ComboBox](combo-box.md), [ListBox](list-box.md), [ScrollViewer](scroll-viewer.md) | Control-specific behavior. |

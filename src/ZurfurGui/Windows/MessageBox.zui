@@ -1,0 +1,49 @@
+{
+    // The content of a message box.  Use AppWindow.ShowMessageBox to show one.  The buttons are
+    // always in the order Ok, Yes, No, Cancel, and Configure shows only the requested ones.
+    $controller: "MessageBox",
+    $namespace: "ZurfurGui.Windows",
+    $use: [ "ZurfurGui.Controls" ],
+    $layout: "Dock",
+    $content: [
+        {
+            $name: "buttonRow",
+            dock.align: "bottom",
+            $layout: "Row",
+            $align: "horizontal:center",
+            $margin: "${spacing.top.large}",
+            $content: [
+                {
+                    $name: "buttonOk",
+                    $controller: "Button",
+                    $margin: "${spacing.horizontal.small}",
+                    text: "OK"
+                },
+                {
+                    $name: "buttonYes",
+                    $controller: "Button",
+                    $margin: "${spacing.horizontal.small}",
+                    text: "Yes"
+                },
+                {
+                    $name: "buttonNo",
+                    $controller: "Button",
+                    $margin: "${spacing.horizontal.small}",
+                    text: "No"
+                },
+                {
+                    $name: "buttonCancel",
+                    $controller: "Button",
+                    $margin: "${spacing.horizontal.small}",
+                    text: "Cancel"
+                }
+            ]
+        },
+        {
+            $name: "messageText",
+            $controller: "TextView",
+            $align: "horizontal:center,vertical:center",
+            text: []
+        }
+    ]
+}

@@ -43,7 +43,7 @@ public partial class Window : Controllable
     public Window()
     {
         InitializeControl();
-        _resizeHandle.View.Render = new ResizeHandleTriangle();
+        resizeHandle.View.Render = new ResizeHandleTriangle();
 
         // Click on any control brings window to foreground
         View.AddEvent(Panel.PreviewPointerDown, (s, e) =>
@@ -60,11 +60,11 @@ public partial class Window : Controllable
             new PanRecognizer(new PanOptions { Flick = false }));
         contentPan.PanMoved += _windowContent_PanMoved;
 
-        var resizePan = _resizeHandle.View.AddGestureRecognizer(new PanRecognizer(
+        var resizePan = resizeHandle.View.AddGestureRecognizer(new PanRecognizer(
             new PanOptions { MouseButtons = PointerButtons.Left | PointerButtons.Right, Flick = false, Slop = 0 }));
         resizePan.PanMoved += _resizeHandle_PanMoved;
 
-        _closeButton.View.AddGestureRecognizer(
+        closeButton.View.AddGestureRecognizer(
             new ClickRecognizer((s, e) => View.RemoveFromParent()));
     }
 
@@ -131,7 +131,7 @@ public partial class Window : Controllable
         set
         {
             _windowTitle.View.IsVisible = value;
-            _resizeHandle.View.IsVisible = value;
+            resizeHandle.View.IsVisible = value;
         }
     }
 
@@ -150,6 +150,14 @@ public partial class Window : Controllable
     public void SetTitle(string title)
     {
         _titleText.DataContext.Text = new TextLines([title]);
+    }
+
+    /// <summary>
+    /// Set the window title from text lines
+    /// </summary>
+    public void SetTitle(TextLines title)
+    {
+        _titleText.DataContext.Text = title;
     }
 
 }

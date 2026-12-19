@@ -11,7 +11,9 @@ For generated data and binding behavior, see [Property Binding](property-binding
 
 Applications call generated `InitializeControls` before creating controls. Use
 `SetMainappWindow` for the main content and `ShowWindow` for additional windows. See
-[Initialization](initialization.md) for the startup example.
+[Initialization](initialization.md) for the startup example, and
+[Windows, Dialogs, and the Main App Window](windows-and-dialogs.md) for floating windows and modal
+dialogs.
 
 ## ZUI controls
 
@@ -190,6 +192,8 @@ scrimView = scrim.Show(appWindow);
 The caller owns the Scrim's lifetime. Remove its returned view when the transient UI closes. Also remove
 it when the owning control is detached. Content displayed above the Scrim should be added as a separate
 floating panel rather than as a child of the Scrim, so clicks on that content do not dismiss the Scrim.
+Modal dialogs use their own Scrim in a separate layer; see
+[Windows, Dialogs, and the Main App Window](windows-and-dialogs.md).
 
 ### ScrollBar
 

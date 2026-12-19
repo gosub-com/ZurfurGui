@@ -89,6 +89,9 @@
     listbox.row-spacing: "0",
 
     size.window.min: "width:160,height:80",
+
+    // Title of a dialog that is shown without a title
+    dialog.title: "Message",
     size.text-edit.min: "width:80",
 
     padding.button: "left:9,top:4,right:9,bottom:3",

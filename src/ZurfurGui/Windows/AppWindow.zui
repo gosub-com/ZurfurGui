@@ -5,13 +5,15 @@
 	// 
 	// It holds all the other windows:
 	//     MainAppView: The background app contained in the browser, canvas, or desktop application.
-	//     FloatingWindows: Modal and modeless windows that can be moved around by the user.
+	//     FloatingWindows: Windows that can be moved around by the user, and popup panels.
+	//     DialogWindows: Modal dialogs, each with its own scrim, always on top of everything else.
 	$controller: "AppWindow",
 	$namespace: "ZurfurGui.Windows",
 	$backgroundColor: "${color.surface.canvas}",
 	AppWindow.longClickDuration: "${input.long-click.duration}",
 	AppWindow.movementSlopMouse: "${input.slop.mouse}",
 	AppWindow.movementSlopTouch: "${input.slop.touch}",
+	AppWindow.dialogTitle: "${dialog.title}",
 	$data: {
 		// The duration of a long click (press and hold) before it is recognized as a long click.
 		longClickDuration: {
@@ -28,6 +30,13 @@
 		movementSlopTouch: {
 			type: "double",
 			bind: "styled"
+		},
+		// The title of a dialog shown without a title (ShowDialog or ShowMessageBox).  An application
+		// can set it through DataContext to use its own name.
+		dialogTitle: {
+			type: "TextLines",
+			bind: "styledData",
+			default: "new TextLines(\"Message\")"
 		},
 		// This is a styled test
 		styledTest: {
@@ -56,8 +65,12 @@
 			$name: "_mainAppView"
 		},
 		{
-			// Floating windows, and dialogs on top
+			// Floating windows and popup panels
 			$name: "_floatingWindows"
+		},
+		{
+			// Modal dialogs (a host panel with a scrim and a window for each dialog)
+			$name: "_dialogWindows"
 		}
 	]
 }

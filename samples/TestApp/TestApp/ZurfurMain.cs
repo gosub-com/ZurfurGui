@@ -78,6 +78,10 @@ public static partial class ZurfurMain
             location: new PointProp(700, 60),
             sizeRequst: new SizeProp(360, 300));
 
+        app.ShowWindow(new FormTestDialog(), "Dialog Test",
+            location: new PointProp(140, 140),
+            sizeRequst: new SizeProp(640, 420));
+
         app.ShowWindow(new FormTestWorker(), "Worker Test",
             location: new PointProp(120, 120),
             sizeRequst: new SizeProp(700, 500));

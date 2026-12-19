@@ -28,7 +28,7 @@
                     $content: [
                         {
                             $controller: "TextView",
-                            $name: "_menuButton",
+                            $name: "menuButton",
                             $align: "horizontal:center,vertical:center",
                             $padding: "${spacing.left.medium | spacing.right.small}",
                             dock.align: "left",
@@ -37,7 +37,7 @@
                             TextView.color: "${color.window.menu | color.window.title.foreground}"
                         },
                         {
-                            $name: "_closeButton",
+                            $name: "closeButton",
                             $controller: "TextView",
                             $align: "horizontal:center,vertical:center",
                             $padding: "${spacing.right.medium | spacing.left.small}",
@@ -72,7 +72,7 @@
             ]
         },
         {
-            $name: "_resizeHandle",
+            $name: "resizeHandle",
             $align: "horizontal:right,vertical:bottom",
             $margin: "left:0,top:0,right:0,bottom:0",
             $sizeRequest: "width:16,height:16",

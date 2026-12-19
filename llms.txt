@@ -26,6 +26,8 @@
 
 - [Controls](https://raw.githubusercontent.com/gosub-com/ZurfurGui/main/docs/controls.md):
   Application setup and built-in controls.
+- [Windows and dialogs](https://raw.githubusercontent.com/gosub-com/ZurfurGui/main/docs/windows-and-dialogs.md):
+  Main app window, floating windows, modal dialogs, and message boxes.
 - [List box](https://raw.githubusercontent.com/gosub-com/ZurfurGui/main/docs/list-box.md):
   ListBox usage and behavior.
 - [Combo box](https://raw.githubusercontent.com/gosub-com/ZurfurGui/main/docs/combo-box.md):

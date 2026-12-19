@@ -16,7 +16,8 @@ namespace ZurfurGui.Windows;
 /// 
 /// It holds all the other windows:
 ///     MainAppView: The background app contained in the browser, canvas, or desktop application.
-///     FloatingWindows: Modal and modeless windows that can be moved around by the user.
+///     FloatingWindows: Windows that can be moved around by the user, and popup panels.
+///     DialogWindows: Modal dialogs, each with its own scrim, always on top of everything else.
 ///     
 /// Use View.AppWindow to get access to this object.
 /// </summary>
@@ -42,7 +43,11 @@ public partial class AppWindow : Controllable, Renderable
     /// Triggered before rendering each frame
     /// </summary>
     public event EventHandler? PreRenderFrame;
-    internal void CallPreRenderFrame() => PreRenderFrame?.Invoke(this, EventArgs.Empty);
+    internal void CallPreRenderFrame()
+    {
+        CheckDialogs();
+        PreRenderFrame?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>
     /// Gets the device pixel ratio (DPR) of the window, which includes the user's zoom.  Layout units
@@ -84,14 +89,6 @@ public partial class AppWindow : Controllable, Renderable
     {
         _mainAppView.View.ClearChildren();
         _mainAppView.View.AddChild(control.View);
-    }
-
-    /// <summary>
-    /// Show a new modeless dialog window over the main app window
-    /// </summary>
-    public void ShowWindow(Window window)
-    {
-        _floatingWindows.View.AddChild(window.View);
     }
 
     /// <summary>
