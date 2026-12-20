@@ -117,6 +117,7 @@ internal class Renderer
         appView.SetProperty(Panel.Clip, true);
         ResizeAppWindow(appView);
         _appWindow.CallPreRenderFrame();
+        FlushGuiState(appView);
 
         // Measure
         InvalidateFlagsDown(appView, ViewFlags.None);
@@ -249,6 +250,27 @@ internal class Renderer
     }
 
 
+    // Call SetGuiState on each view invalidated with View.InvalidateGuiState and on each of its
+    // ancestors, children first.  Invisible views are included because SetGuiState may be what
+    // makes them visible.  The flags are cleared first, so an exception escapes once, not every frame.
+    void FlushGuiState(View view)
+    {
+        if (((view.Flags | view.FlagsChild) & ViewFlags.GuiState) == ViewFlags.None)
+            return;
+
+        var childrenNeedGuiState = view.FlagsChild.HasFlag(ViewFlags.GuiState);
+        view.Flags &= ~ViewFlags.GuiState;
+        view.FlagsChild &= ~ViewFlags.GuiState;
+
+        if (childrenNeedGuiState)
+        {
+            // Index loop, in case SetGuiState of a child changes the children
+            for (var i = 0; i < view.Children.Count; i++)
+                FlushGuiState(view.Children[i]);
+        }
+        view.Controller.SetGuiState();
+    }
+
     // Clear the ViewFlags tree.  Leave invisible views unchanged, which effectively
     // cancels future invalidations of invisible views and their subtrees.
     void ClearFlagsTree(View view)
@@ -256,11 +278,12 @@ internal class Renderer
         if (!view.IsVisible)
             return;
 
-        view.Flags = ViewFlags.None;
+        // Keep GuiState, which is cleared only when SetGuiState is called
+        view.Flags &= ViewFlags.GuiState;
         if (view.FlagsChild == ViewFlags.None)
             return;
 
-        view.FlagsChild = ViewFlags.None;
+        view.FlagsChild &= ViewFlags.GuiState;
         foreach (var child in view.Children)
             ClearFlagsTree(child);
     }

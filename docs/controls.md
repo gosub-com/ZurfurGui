@@ -22,6 +22,10 @@ dialogs.
 `Panel` is a general-purpose container. Use its `$content` section to contain other controls and use
 `$layout` to arrange those controls. Common layouts include `Row`, `Column`, and `Dock`.
 
+Every view has `IsVisible`, `IsEnabled`, and `IsExecuting` properties. A disabled panel disables all
+of its children, so set `IsEnabled` on a named panel to disable a group of controls. See
+[GUI state](gui-state.md).
+
 ```
 {
     $controller: "Panel",
@@ -115,8 +119,8 @@ code needs to access it from the generated controller.
 }
 ```
 
-Subscribe to the button's `Click` event in the view's `.Control.cs` partial class. Use the public
-`Click` event instead of low-level pointer events:
+Assign the button's `Click` handler in the view's `.Control.cs` partial class. `Click` is a property
+holding one async handler (`Func<Task>`), not an event. Use it instead of low-level pointer events:
 
 ```csharp
 public partial class MainView
@@ -124,15 +128,19 @@ public partial class MainView
     public MainView()
     {
         InitializeControl();
-        buttonSave.Click += ButtonSave_Click;
+        buttonSave.Click = ButtonSave_Click;
     }
 
-    private void ButtonSave_Click(object? sender, EventArgs e)
+    private async Task ButtonSave_Click()
     {
         // Execute the save operation.
     }
 }
 ```
+
+For a handler with no async work, use `buttonSave.ClickSync(() => Save());`. The button is disabled
+while its command runs, and an uncaught exception shows an error message box. Set `IsEnabled` on
+`buttonSave.View` to disable the button. See [GUI state](gui-state.md).
 
 ### CheckBox
 
@@ -169,7 +177,7 @@ theme tokens are `color.checkbox.box.stroke`, `color.checkbox.box.background` (w
 and pressed), and `color.checkbox.mark`. Because `isChecked` is data, it has no view property, so
 theme conditions cannot test the check state.
 
-Limitations: there is no keyboard or focus support and no disabled state. The label gap is kept when
+Limitations: there is no keyboard or focus support. The label gap is kept when
 `text` is empty. If `isThreeState` is turned off while `IsChecked` is `null`, the box stays
 indeterminate until it is clicked.
 

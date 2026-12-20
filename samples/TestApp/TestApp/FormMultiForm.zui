@@ -12,18 +12,74 @@
             scrollMode: "vertical",
             $content: [
                 {
+                    $name: "_checkDisableContent",
+                    $controller: "CheckBox",
+                    text: "Disable content"
+                },
+                {
+                    $name: "_panelStatusColors",
+                    $controller: "Panel",
+                    $layout: "Column",
+                    $padding: "${spacing.medium}",
+                    $content: [
+                        {
+                            $controller: "TextView",
+                            text: "Status colors"
+                        },
+                        {
+                            $controller: "TextView",
+                            $borderWidth: 2,
+                            $borderColor: "${color.status.success.stroke}",
+                            $backgroundColor: "${color.status.success.background}",
+                            $padding: "${spacing.small}",
+                            TextView.color: "${color.status.success.foreground}",
+                            text: "Success"
+                        },
+                        {
+                            $controller: "TextView",
+                            $borderWidth: 2,
+                            $borderColor: "${color.status.warning.stroke}",
+                            $backgroundColor: "${color.status.warning.background}",
+                            $padding: "${spacing.small}",
+                            TextView.color: "${color.status.warning.foreground}",
+                            text: "Warning"
+                        },
+                        {
+                            $controller: "TextView",
+                            $borderWidth: 2,
+                            $borderColor: "${color.status.danger.stroke}",
+                            $backgroundColor: "${color.status.danger.background}",
+                            $padding: "${spacing.small}",
+                            TextView.color: "${color.status.danger.foreground}",
+                            text: "Danger"
+                        },
+                        {
+                            $controller: "TextView",
+                            $borderWidth: 2,
+                            $borderColor: "${color.status.info.stroke}",
+                            $backgroundColor: "${color.status.info.background}",
+                            $padding: "${spacing.small}",
+                            TextView.color: "${color.status.info.foreground}",
+                            text: "Info"
+                        }
+                    ]
+                },
+                {
+                    $name: "_controlCardPogacar",
                     $controller: "ControlCard",
                     title: "Attack of the Pogačar",
                     description: "A story about Pogačar, the champion bicyclist!",
                     byLine: "By the Pogačar crowd"
                 },
                 {
+                    $name: "_controlCardVingegaard",
                     $controller: "ControlCard",
                     title: "Attack of the Vingegaard",
                     description: "A story about Vingegaard, the champion bicyclist!",
                     byLine: "By the Vingegaard crowd"
                 },
                 {
+                    $name: "_myCardCavendish",
                     $controller: "MyCard",
                     title: "Attack of the Cavendish",
                     description: "A story about Cavendish, the champion bicyclist!",
@@ -36,6 +92,7 @@
                     }
                 },
                 {
+                    $name: "_panelSmallWinTest",
                     $controller: "Panel",
                     $borderRadius: 10.0,
                     $borderWidth: 2.0,
@@ -48,6 +105,7 @@
                     ]
                 },
                 {
+                    $name: "_panelSearch",
                     $controller: "Panel",
                     $borderRadius: 10.0,
                     $borderWidth: 2.0,

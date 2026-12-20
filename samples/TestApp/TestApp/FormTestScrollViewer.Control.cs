@@ -12,24 +12,24 @@ public partial class FormTestScrollViewer
     public FormTestScrollViewer()
     {
         InitializeControl();
-        buttonOffsetPlus.Click += ButtonOffsetPlus_Click;
-        buttonOffsetMinus.Click += ButtonOffsetMinus_Click;
-        buttonClickTest.Click += ButtonClickTest_Click;
+        buttonOffsetPlus.ClickSync(ButtonOffsetPlus_Click);
+        buttonOffsetMinus.ClickSync(ButtonOffsetMinus_Click);
+        buttonClickTest.ClickSync(ButtonClickTest_Click);
     }
 
-    void ButtonOffsetPlus_Click(object? sender, EventArgs e)
+    void ButtonOffsetPlus_Click()
     {
         var offset = scrollViewer.ScrollOffset;
         scrollViewer.ScrollOffset = new Point(offset.X + 16, offset.Y + 8);
     }
 
-    void ButtonOffsetMinus_Click(object? sender, EventArgs e)
+    void ButtonOffsetMinus_Click()
     {
         var offset = scrollViewer.ScrollOffset;
         scrollViewer.ScrollOffset = new Point(offset.X - 16, offset.Y - 8);
     }
 
-    void ButtonClickTest_Click(object? sender, EventArgs e)
+    void ButtonClickTest_Click()
     {
         var appWindow = View.AppWindow;
         if (appWindow == null)

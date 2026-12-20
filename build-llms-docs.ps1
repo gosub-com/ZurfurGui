@@ -14,6 +14,7 @@ $includedFiles = @(
     "styles-and-themes.md",
     "controls.md",
     "windows-and-dialogs.md",
+    "gui-state.md",
     "input-events.md",
     "gesture-recognizer.md",
     "scroll-viewer.md",

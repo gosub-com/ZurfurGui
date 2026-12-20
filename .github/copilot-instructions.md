@@ -11,6 +11,13 @@
   verification status, pitfalls, future work).
 - Prefer setting view properties (e.g. `$hitTest`) in the `*.zui` file rather than in code-behind
   when possible. Keep code-behind for behavior such as events and layout logic.
+- Set GUI state that is derived from data (`IsEnabled`, button text, visibility) in one public
+  `SetGuiState()` method on the control, and call `View.InvalidateGuiState()` from a data changed
+  event when the data changes (it is not automatic). See
+  `docs/gui-state.md`. `Button.Click` is an async `Func<Task>` property; use `ClickSync` for
+  handlers with no async work.
+- ZurfurGui is single threaded. Run CPU bound work on a worker, and do not add `lock` in library
+  code, except in low level drivers that deal with real threads. See `docs/architecture.md`.
 
 ## Markdown Formatting Guidelines
 - Wrap Markdown prose and list items at 100 characters or fewer 

@@ -57,6 +57,14 @@ data side should not reach into controls; integration should happen through decl
 Application code should use the GUI API. The operating-system and browser integration is an
 implementation detail behind the platform boundary.
 
+## Threading
+
+ZurfurGui is a single threaded GUI. Views, controllers and data are used only from the UI thread.
+CPU bound work should be delegated to a worker (see [Workers](workers.md)), not run on the UI
+thread. Because of this, code generally does not need locks. This is a guideline, not an absolute
+rule: locks belong in the low level drivers, where code deals with real threads (for example audio
+and thread workers), and in the rare place that is reached from another thread.
+
 
 <!-- INTERNAL -->
 
@@ -169,6 +177,7 @@ Each fact has one owning document. Other documents link to it rather than repeat
 | [Gesture recognizer](gesture-recognizer.md) | Gesture recognition details. |
 | [Styles and themes](styles-and-themes.md) | `.zth` tokens, theme activation and resolution. |
 | [Controls](controls.md) | The built-in control set and how to use it. |
+| [GUI state](gui-state.md) | `IsEnabled`, `IsExecuting`, the disabled look and input gating, async `Button.Click`, `SetGuiState`. |
 | [Windows and dialogs](windows-and-dialogs.md) | `AppWindow` layers, floating windows, modal dialogs, `ShowDialog`, `ShowMessageBox`. |
 | [Workers](workers.md) | Background workers: `Worker`, `[WorkerMethod]`, thread and web worker implementations, known gaps. |
 | [Audio](audio.md) | Stereo audio output from a synthesizer on a worker: `IAudioSource`, `AudioDevice`, browser requirements. |

@@ -48,6 +48,9 @@ color.scroll.thumb.background: "isPressed ? #005A9E; ScrollBar.isExpanded ? #6A9
 Supported conditions:
 - `isPointerOver` / `!isPointerOver`
 - `isPressed` / `!isPressed`
+- `isEnabled` / `!isEnabled`: `isEnabled` is true when the view and all of its ancestors are enabled
+  and not executing (`View.IsEffectivelyEnabled`). Put `!isEnabled ? <value>;` first in a token to
+  give disabled views their own value and remove the hover and pressed values.
 - Any registered boolean property using its exact name, such as `ScrollBar.isExpanded`
 - A leading `!` negates any supported condition
 

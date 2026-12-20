@@ -56,7 +56,7 @@
             type: "Bool",
             bind: "attachedProperty",
             default: "true",
-            flags: "measure"
+            flags: "measure, styleChild"
         },
         $align: {
             type: "AlignProp",
@@ -144,6 +144,12 @@
             type: "Bool",
             bind: "attachedProperty",
             default: "true",
+            flags: "styleChild"
+        },
+        $isExecuting: {
+            type: "Bool",
+            bind: "attachedProperty",
+            default: "false",
             flags: "styleChild"
         },
         $isWindowActive: {

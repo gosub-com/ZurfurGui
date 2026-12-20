@@ -155,6 +155,9 @@ internal class PointerRouter
         var hit = FindHitTarget(_appWindow.View, new HitTestContext(ev.Contact));
         foreach (var view in GetViewChain(hit))
         {
+            if (!view.IsEffectivelyEnabled)
+                continue;
+
             var handler = view.TryGetProperty(Panel.PointerWheel);
             if (handler != null)
             {
@@ -337,6 +340,9 @@ internal class PointerRouter
                 return;
 
             var view = views[i];
+            if (!view.IsEffectivelyEnabled)
+                continue;
+
             view.TryGetProperty(property)?.Invoke(view, ev);
         }
 
@@ -356,6 +362,9 @@ internal class PointerRouter
         {
             if (ev.Handled || ev.Cancelled)
                 return;
+
+            if (!view.IsEffectivelyEnabled)
+                continue;
 
             view.TryGetProperty(property)?.Invoke(view, ev);
         }

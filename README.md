@@ -24,15 +24,13 @@ on ZurfurGui's MDV architecture, ZUI JSON5 syntax, and controls:
 ## Documentationm
 
 - [Architecture](docs/architecture.md) — **MDV** architecture overview and documentation map
-- [Controls](docs/controls.md) — basic application setup and control usage
 - [Windows, Dialogs, and the Main App Window](docs/windows-and-dialogs.md) - The main app window, floating windows, modal dialogs, and message boxes
+- [Controls](docs/controls.md) — basic application setup and control usage
 - [ZUI Format](docs/zui-format.md) — ZUI/ZTH file syntax and naming conventions
-- [Code Generation](docs/code-generation.md) — Source generator behavior, outputs, and diagnostics
-- [Initialization](docs/initialization.md) — Startup and initialization procedure for applications using
-  ZurfurGui
 - [Property Binding](docs/property-binding.md) — Property binding system
 - [Styles and Themes](docs/styles-and-themes.md) — Style and theme system (style sheets, selectors, pseudo-classes, and
   property resolution)
+- [GUI State](docs/gui-state.md) - Enabling and disabling views, async buttons, and `SetGuiState`
 - [Input and Pointer Events](docs/input-events.md) — Pointer input ingress, hit testing, capture,
   routing, and clicks
 - [Gesture Recognizer](docs/gesture-recognizer.md) — Gesture recognizer system and gesture events
@@ -42,6 +40,9 @@ on ZurfurGui's MDV architecture, ZUI JSON5 syntax, and controls:
 - [Workers](docs/workers.md) — Background workers (Windows thread, browser web worker), `[WorkerMethod]`, and known gaps
 - [Audio](docs/audio.md) - Stereo audio output from a synthesizer on a worker (Windows and browser)
 - [TreeView](docs/tree-view.md) — TreeView control: hierarchical data, selection, expansion, and styling
+- [Code Generation](docs/code-generation.md) — Source generator behavior, outputs, and diagnostics
+- [Initialization](docs/initialization.md) — Startup and initialization procedure for applications using
+  ZurfurGui
 - [Future Plans and Improvements](docs/future-improvements.md) — Future plans, improvements, known issues,
   and random cleanup work
 

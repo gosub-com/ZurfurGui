@@ -1,7 +1,7 @@
 {
     $controller: "CheckBox",
     $namespace: "ZurfurGui.Controls",
-    $layout: "Row",
+    
     $hitTest: "Always",
     // The left padding is reserved for the box, which the control draws itself.
     $padding: "${padding.checkbox}",

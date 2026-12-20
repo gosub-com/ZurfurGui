@@ -92,7 +92,7 @@ public sealed partial class ScrollViewer
     /// </summary>
     void OnScrollBarPointerEntered(object? sender, PointerEvent e)
     {
-        if (sender is View view)
+        if (sender is View view && view.IsEffectivelyEnabled)
             view.BringToFront();
     }
 

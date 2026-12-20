@@ -63,6 +63,14 @@ data side should not reach into controls; integration should happen through decl
 Application code should use the GUI API. The operating-system and browser integration is an
 implementation detail behind the platform boundary.
 
+## Threading
+
+ZurfurGui is a single threaded GUI. Views, controllers and data are used only from the UI thread.
+CPU bound work should be delegated to a worker (see [Workers](workers.md)), not run on the UI
+thread. Because of this, code generally does not need locks. This is a guideline, not an absolute
+rule: locks belong in the low level drivers, where code deals with real threads (for example audio
+and thread workers), and in the rare place that is reached from another thread.
+
 ================================================================================
 FILE: docs/audio.md
 ================================================================================
@@ -97,7 +105,7 @@ _worker = await Worker.CreateAsync("synth");
 _synth = await SynthesizerProxy.CreateAsync(_worker);
 
 // 2. In the click handler, OpenAsync must be called before the handler's first await.
-void ButtonStart_Click(object? sender, EventArgs e)
+void ButtonStart_Click()
 {
     var openTask = AudioDevice.OpenAsync(_worker, 48000, 256, 4);
     // ... await openTask later, and keep the device
@@ -195,9 +203,10 @@ On Windows the device asks for any number of frames, so the silent frames are ro
   stays running through it.
 - Because `OpenAsync` takes a `Worker`, the worker (and the synthesizer) must already exist when
   the click arrives. Create them earlier, for example when the form is created. Awaiting
-  `Worker.CreateAsync` inside the click handler uses up the gesture. The `Button` control has no
-  disabled state, so the click handler should ignore (and log) a click that arrives before they
-  are ready, as the sample does.
+  `Worker.CreateAsync` inside the click handler uses up the gesture. Disable the Start button until
+  they are ready (`IsEnabled` in `SetGuiState`), and have the click handler ignore (and log) an
+  early click anyway, as the sample does. `Button` runs the handler synchronously, so the handler
+  can call `OpenAsync` before its first `await`.
 - If the context isn't allowed to start, it is created suspended and nothing is heard. As a safety
   net the library resumes it at the next key press or pointer press anywhere on the page.
 - AudioWorklet is only available in a secure context: HTTPS, or `localhost`. On plain HTTP the
@@ -656,6 +665,9 @@ color.scroll.thumb.background: "isPressed ? #005A9E; ScrollBar.isExpanded ? #6A9
 Supported conditions:
 - `isPointerOver` / `!isPointerOver`
 - `isPressed` / `!isPressed`
+- `isEnabled` / `!isEnabled`: `isEnabled` is true when the view and all of its ancestors are enabled
+  and not executing (`View.IsEffectivelyEnabled`). Put `!isEnabled ? <value>;` first in a token to
+  give disabled views their own value and remove the hover and pressed values.
 - Any registered boolean property using its exact name, such as `ScrollBar.isExpanded`
 - A leading `!` negates any supported condition
 
@@ -859,6 +871,10 @@ dialogs.
 `Panel` is a general-purpose container. Use its `$content` section to contain other controls and use
 `$layout` to arrange those controls. Common layouts include `Row`, `Column`, and `Dock`.
 
+Every view has `IsVisible`, `IsEnabled`, and `IsExecuting` properties. A disabled panel disables all
+of its children, so set `IsEnabled` on a named panel to disable a group of controls. See
+[GUI state](gui-state.md).
+
 ```
 {
     $controller: "Panel",
@@ -952,8 +968,8 @@ code needs to access it from the generated controller.
 }
 ```
 
-Subscribe to the button's `Click` event in the view's `.Control.cs` partial class. Use the public
-`Click` event instead of low-level pointer events:
+Assign the button's `Click` handler in the view's `.Control.cs` partial class. `Click` is a property
+holding one async handler (`Func<Task>`), not an event. Use it instead of low-level pointer events:
 
 ```csharp
 public partial class MainView
@@ -961,15 +977,19 @@ public partial class MainView
     public MainView()
     {
         InitializeControl();
-        buttonSave.Click += ButtonSave_Click;
+        buttonSave.Click = ButtonSave_Click;
     }
 
-    private void ButtonSave_Click(object? sender, EventArgs e)
+    private async Task ButtonSave_Click()
     {
         // Execute the save operation.
     }
 }
 ```
+
+For a handler with no async work, use `buttonSave.ClickSync(() => Save());`. The button is disabled
+while its command runs, and an uncaught exception shows an error message box. Set `IsEnabled` on
+`buttonSave.View` to disable the button. See [GUI state](gui-state.md).
 
 ### CheckBox
 
@@ -1006,7 +1026,7 @@ theme tokens are `color.checkbox.box.stroke`, `color.checkbox.box.background` (w
 and pressed), and `color.checkbox.mark`. Because `isChecked` is data, it has no view property, so
 theme conditions cannot test the check state.
 
-Limitations: there is no keyboard or focus support and no disabled state. The label gap is kept when
+Limitations: there is no keyboard or focus support. The label gap is kept when
 `text` is empty. If `isThreeState` is turned off while `IsChecked` is `null`, the box stays
 indeterminate until it is clicked.
 
@@ -1149,7 +1169,8 @@ read after the `await`.
 The dialog's buttons close it by calling `CloseDialog` on any control inside the dialog:
 
 ```csharp
-void ButtonOk_Click(object? sender, EventArgs e) => this.CloseDialog(DialogResult.Ok);
+void ButtonOk_Click() => this.CloseDialog(DialogResult.Ok);
+// buttonOk.ClickSync(ButtonOk_Click);
 ```
 
 `CloseDialog` finds the dialog that contains the control, so the dialog does not need a reference to
@@ -1230,6 +1251,122 @@ The result is still `Yes`, `No`, or `Cancel`, whatever text the button shows. A 
 - A ComboBox dropdown that is open when a dialog is shown is not closed. It is dimmed by the
   dialog scrim and is still open when the dialog closes.
 - Message text is not word wrapped.
+
+================================================================================
+FILE: docs/gui-state.md
+================================================================================
+# GUI state: enable, disable, and async buttons
+
+This document describes how a view is enabled or disabled, how a button runs an async command and
+is disabled while it runs, and where a form sets all of its data-derived GUI state.
+
+## Enabled and executing
+
+Every view has these properties (set through `view.IsEnabled`, or `button.View.IsEnabled` for a
+control, since controllers do not expose `Properties`):
+
+| Property | Meaning |
+| --- | --- |
+| `IsEnabled` | Set by the application. Default `true`. |
+| `IsExecuting` | Set by `Button` while its click command runs. Default `false`. |
+| `IsEffectivelyEnabled` | Read only. `false` if this view or an ancestor is disabled or executing. |
+
+A disabled view disables all of its descendants, so one panel can disable a whole group of
+controls. A disabled view:
+
+- Is drawn with the disabled look. Text is gray, buttons and inputs use a gray fill and outline,
+  and rows have no background, so there is no hover or pressed look. The look comes from the theme
+  condition `isEnabled` (see [Styles and themes](styles-and-themes.md)), which tests
+  `IsEffectivelyEnabled`.
+- Ignores input. Clicks, pans, mouse wheel scrolling, scroll bar dragging, and list and tree
+  selection do nothing. See [Input and pointer events](input-events.md).
+
+Enabled ancestors of a disabled view still receive input. For example, dragging on a disabled
+button inside a scroll viewer still pans the scroll viewer.
+
+Selection highlighting is not shown in a disabled list or tree, because the rows are transparent
+when disabled. This is listed in [Future improvements](future-improvements.md).
+
+## Button commands
+
+`Button.Click` is a property holding one async handler, not an event. There is no sender and no
+event args:
+
+```csharp
+buttonSave.Click = ButtonSave_Click;
+
+async Task ButtonSave_Click()
+{
+    await SaveAsync();
+}
+```
+
+For a handler that does no async work, use `ClickSync`:
+
+```csharp
+buttonClear.ClickSync(() => eventLogText.DataContext.Text = []);
+```
+
+While the command runs the button is disabled (`View.IsExecuting` is `true`), so a second click is
+ignored and the button looks disabled. Return the task of any work that the button should wait for,
+so the button stays disabled until it finishes. A handler that wants the button to stay enabled
+can start a task and return at once.
+
+A handler that throws shows a message box with `ERROR:` and the exception message, so the
+programmer sees and fixes uncaught exceptions. Each error shows a new dialog. An
+`OperationCanceledException` is ignored. Without an `AppWindow` the message is written with
+`Debug.WriteLine`. The button is the only place that swallows an exception: a user did
+something and the software failed, so the failure is shown to them. Exceptions anywhere else, such
+as `SetGuiState`, are not caught and escape to the caller, until a master handler exists.
+
+`Button` does not support long click.
+
+## SetGuiState
+
+`Controllable.SetGuiState()` is the one place where a form or control should set all of its GUI
+state that is derived from data: `IsEnabled`, button text, visibility, and so on:
+
+```csharp
+public void SetGuiState()
+{
+    saveButton.View.IsEnabled = _allowedToSave;
+    runStopButton.DataContext.Text = new TextLines(_isRunning ? "Stop" : "Start");
+}
+```
+
+- It should be cheap and idempotent. Only set GUI state from the current data, and do not start
+  operations.
+- It must be `public` in the `.Control.cs` partial class, like `OnDetach`. A non-public method
+  silently falls back to the no-op default, and the control is never called.
+- Call `View.InvalidateGuiState()` whenever the data that it depends on changes. This is opt-in:
+  nothing watches your data, so hook the data changed event yourself, usually in the constructor:
+
+```csharp
+_checkDisableTree.DataContext.PropertyChanged += (_, _) => View.InvalidateGuiState();
+```
+
+- `InvalidateGuiState` does not call `SetGuiState` at once. Before the next frame is measured,
+  `SetGuiState` is called one time on this view's controller and on each ancestor's controller,
+  children first, no matter how many times it was invalidated. It is safe to call it from every
+  data changed event, or several times in one handler.
+- `SetGuiState` is called once when a view is attached, so the initial state is set without any
+  call at the end of the constructor.
+- `Button` invalidates the button, and so its ancestors, when a click command starts and when it
+  ends.
+- Forgetting to call `InvalidateGuiState` is the usual mistake. If the GUI state does not follow
+  the data, check that something invalidates it. This includes plain fields, which cannot notify:
+  call `View.InvalidateGuiState()` after setting them. Calling it from a view that is not attached
+  does nothing until the view is attached.
+- A call made from inside `SetGuiState` (for example by a data changed event that it triggers)
+  schedules another `SetGuiState` call on the next frame. Because `SetGuiState` is idempotent and
+  the generated data setters skip equal values, this settles after one extra frame.
+- An exception thrown by `SetGuiState` is not caught. It escapes from the frame, once, because the
+  invalidation is cleared before the call.
+- `InvalidateGuiState` and `SetGuiState` are for the UI thread only. See
+  [Threading](architecture.md#threading).
+
+The sample forms `FormTestWorker`, `FormTestSynthesizer`, `FormTestTreeView` and `FormTestListBox`
+are examples. Each has "Disable" check boxes that set a form field and invalidate the GUI state.
 
 ================================================================================
 FILE: docs/input-events.md
@@ -1377,9 +1514,9 @@ normal pointer-up event.
 Capture is contact-aware: use `e.Contact.Key` to identify the contact. Setting capture for a key that is
 not currently tracked throws; releasing an untracked key is a no-op. `ClearCaptures()` releases all
 contacts owned by that view. Capture is not a general-purpose way to make a button clickable. Buttons
-should normally use the higher-level `Click` event. Capture keeps low-level pointer events together for
-an interaction, but it does not by itself make a click valid when the pointer is released outside the
-original press target.
+should normally use the higher-level `Button.Click` handler. Capture keeps low-level pointer events
+together for an interaction, but it does not by itself make a click valid when the pointer is
+released outside the original press target.
 
 ### Clicks and gestures
 
@@ -1399,6 +1536,15 @@ child cannot scroll that way.
 
 Deltas use the browser's pixel-mode convention. One detent of a typical mouse wheel is 100 units
 (`WheelEvent.UnitsPerNotch`), positive `DeltaY` scrolls down, and positive `DeltaX` scrolls right.
+
+### Disabled views
+
+A view that is not `IsEffectivelyEnabled` (it or an ancestor is disabled, or a button command is
+running) is skipped when pointer events, gestures, and wheel events are delivered. Its raw pointer
+handlers are not called, its gesture recognizers do not take part in an interaction, and its
+`PointerWheel` handler is not called. Enabled ancestors still receive the input. Hover and pressed
+state, `PointerEntered`, `PointerExited`, and `PointerCaptureLost` are not affected. See
+[GUI state](gui-state.md).
 
 ### Timestamps
 

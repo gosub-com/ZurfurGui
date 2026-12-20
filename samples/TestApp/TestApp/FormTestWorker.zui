@@ -66,68 +66,72 @@
             ]
         },
         {
+            $name: "panelObjectCalls",
             dock.align: "top",
-            $layout: "Row",
-            $margin: "top:8",
+            $layout: "Column",
             $content: [
                 {
-                    $name: "buttonDelay1",
-                    $controller: "Button",
-                    text: "Delay 1"
+                    $layout: "Row",
+                    $margin: "top:8",
+                    $content: [
+                        {
+                            $name: "buttonDelay1",
+                            $controller: "Button",
+                            text: "Delay 1"
+                        },
+                        {
+                            $name: "buttonDelay5",
+                            $controller: "Button",
+                            text: "Delay 5"
+                        },
+                        {
+                            $name: "buttonDelay10",
+                            $controller: "Button",
+                            text: "Delay 10"
+                        }
+                    ]
                 },
                 {
-                    $name: "buttonDelay5",
-                    $controller: "Button",
-                    text: "Delay 5"
+                    $layout: "Row",
+                    $margin: "top:8",
+                    $content: [
+                        {
+                            $name: "buttonYield1",
+                            $controller: "Button",
+                            text: "Yield 1"
+                        },
+                        {
+                            $name: "buttonYield5",
+                            $controller: "Button",
+                            text: "Yield 5"
+                        },
+                        {
+                            $name: "buttonYield10",
+                            $controller: "Button",
+                            text: "Yield 10"
+                        }
+                    ]
                 },
                 {
-                    $name: "buttonDelay10",
-                    $controller: "Button",
-                    text: "Delay 10"
-                }
-            ]
-        },
-        {
-            dock.align: "top",
-            $layout: "Row",
-            $margin: "top:8",
-            $content: [
-                {
-                    $name: "buttonYield1",
-                    $controller: "Button",
-                    text: "Yield 1"
-                },
-                {
-                    $name: "buttonYield5",
-                    $controller: "Button",
-                    text: "Yield 5"
-                },
-                {
-                    $name: "buttonYield10",
-                    $controller: "Button",
-                    text: "Yield 10"
-                }
-            ]
-        },
-        {
-            dock.align: "top",
-            $layout: "Row",
-            $margin: "top:8",
-            $content: [
-                {
-                    $name: "buttonSpin1",
-                    $controller: "Button",
-                    text: "Spin 1"
-                },
-                {
-                    $name: "buttonSpin5",
-                    $controller: "Button",
-                    text: "Spin 5"
-                },
-                {
-                    $name: "buttonSpin10",
-                    $controller: "Button",
-                    text: "Spin 10"
+                    $layout: "Row",
+                    $margin: "top:8",
+                    $content: [
+                        {
+                            $name: "buttonSpin1",
+                            $controller: "Button",
+                            text: "Spin 1"
+                        },
+                        {
+                            $name: "buttonSpin5",
+                            $controller: "Button",
+                            text: "Spin 5"
+                        },
+                        {
+                            $name: "buttonSpin10",
+                            $controller: "Button",
+                            text: "Spin 10"
+                        }
+                    ]
                 }
             ]
         },
@@ -155,6 +159,23 @@
                     $name: "buttonThrowTest2",
                     $controller: "Button",
                     text: "Throw Test 2"
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:4,bottom:4",
+            $content: [
+                {
+                    $name: "buttonSlowCommand",
+                    $controller: "Button",
+                    text: "Slow Command"
+                },
+                {
+                    $name: "checkDisableEventLog",
+                    $controller: "CheckBox",
+                    text: "Disable Event Log"
                 }
             ]
         },

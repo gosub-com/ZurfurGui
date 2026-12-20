@@ -16,10 +16,10 @@ public partial class MessageBox
     {
         InitializeControl();
 
-        buttonOk.Click += (s, e) => this.CloseDialog(DialogResult.Ok);
-        buttonYes.Click += (s, e) => this.CloseDialog(DialogResult.Yes);
-        buttonNo.Click += (s, e) => this.CloseDialog(DialogResult.No);
-        buttonCancel.Click += (s, e) => this.CloseDialog(DialogResult.Cancel);
+        buttonOk.ClickSync(() => this.CloseDialog(DialogResult.Ok));
+        buttonYes.ClickSync(() => this.CloseDialog(DialogResult.Yes));
+        buttonNo.ClickSync(() => this.CloseDialog(DialogResult.No));
+        buttonCancel.ClickSync(() => this.CloseDialog(DialogResult.Cancel));
         ShowButtons(DialogButtons.None);
     }
 

@@ -82,6 +82,16 @@
                     $name: "buttonClearLog",
                     $controller: "Button",
                     text: "Clear Log"
+                },
+                {
+                    $name: "buttonThrowTestSync",
+                    $controller: "Button",
+                    text: "Throw Test Sync"
+                },
+                {
+                    $name: "buttonThrowTestAsync",
+                    $controller: "Button",
+                    text: "Throw Test Async"
                 }
             ]
         },

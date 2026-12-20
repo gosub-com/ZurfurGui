@@ -149,6 +149,10 @@ internal sealed class GestureArena
     {
         foreach (var candidateView in hitChain)
         {
+            // Disabled views do not take part in any gesture
+            if (!candidateView.IsEffectivelyEnabled)
+                continue;
+
             foreach (var recognizer in candidateView.GestureRecognizers.ToArray())
             {
                 // An earlier recognizer's callback may have removed this one since the snapshot was taken.

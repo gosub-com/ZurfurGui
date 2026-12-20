@@ -77,13 +77,14 @@ public partial class ScrollBar : Controllable, Renderable
 
     internal void UpdateExpandedState()
     {
-        var isPressed = View.GetProperty(Panel.IsPressed) || IsPointerDown || IsDragging;
+        var isEnabled = View.IsEffectivelyEnabled;
+        var isPressed = isEnabled && (View.GetProperty(Panel.IsPressed) || IsPointerDown || IsDragging);
         var appWindow = View.AppWindow;
         var hasActivePointerInput = appWindow is not null
             && (appWindow.PointerContacts.Any(contact => contact.Buttons != PointerButtons.None)
                 || appWindow.CapturedPointerContacts.Count != 0);
         var isExpanded = !Properties.ExpandOnHover
-            || (View.GetProperty(Panel.IsPointerOver) && !hasActivePointerInput)
+            || (isEnabled && View.GetProperty(Panel.IsPointerOver) && !hasActivePointerInput)
             || isPressed;
 
         if (IsExpanded != isExpanded)
@@ -369,7 +370,7 @@ public partial class ScrollBar : Controllable, Renderable
         var data = DataContext;
         var trackRect = new Rect(new(), view.Size);
         var orientationValue = Properties.Orientation;
-        var isExpanded = IsExpanded;
+        var isExpanded = View.IsEffectivelyEnabled ? IsExpanded : !Properties.ExpandOnHover;
 
         if (isExpanded)
         {

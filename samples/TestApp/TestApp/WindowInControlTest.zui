@@ -7,6 +7,13 @@
             $controller: "ScrollViewer",
             $content: [
                 {
+                    $name: "_checkDisableWindows",
+                    $controller: "CheckBox",
+                    $align: "vertical:top",
+                    text: "Disable windows"
+                },
+                {
+                    $name: "_windowCard",
                     $controller: "Window",
                     title: "MyCard",
                     Panel.Offset: "x:20,y:20",
@@ -20,6 +27,7 @@
                     ]
                 },
                 {
+                    $name: "_windowSmallWinTest",
                     $controller: "Window",
                     Panel.Offset: "x:100,y:100",
                     title: "FormSmallWinTest",

@@ -9,16 +9,16 @@ public partial class FormSmallWinTest
     {
         InitializeControl();
 
-        bigButton.Click += BigButton_Click;
+        bigButton.ClickSync(BigButton_Click);
 
-        buttonVisibilityTest.Click += (s, e) =>
+        buttonVisibilityTest.ClickSync(() =>
         {
             textVisibilityTest.View.IsVisible = !textVisibilityTest.View.IsVisible;
-        };
+        });
 
     }
 
-    void BigButton_Click(object? s, EventArgs e)
+    void BigButton_Click()
     {
 
     }

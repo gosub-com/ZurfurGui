@@ -75,7 +75,8 @@ read after the `await`.
 The dialog's buttons close it by calling `CloseDialog` on any control inside the dialog:
 
 ```csharp
-void ButtonOk_Click(object? sender, EventArgs e) => this.CloseDialog(DialogResult.Ok);
+void ButtonOk_Click() => this.CloseDialog(DialogResult.Ok);
+// buttonOk.ClickSync(ButtonOk_Click);
 ```
 
 `CloseDialog` finds the dialog that contains the control, so the dialog does not need a reference to
@@ -237,7 +238,11 @@ theme variable is probably never the effective source. This has not been verifie
 named `buttonOk`, `buttonYes`, `buttonNo`, and `buttonCancel`. Controls are created by parameterless
 factories (`() => new T()`), so the message and buttons are applied by `Configure` instead of
 constructor parameters. `Configure` sets the text and visibility of each button. Each button's
-`Click` calls `this.CloseDialog(result)`, the same extension an app dialog uses.
+`Click` (set with `ClickSync`) calls `this.CloseDialog(result)`, the same extension an app dialog uses.
+
+When a `Button` click command throws, the button shows a message box with `ERROR:` and the exception
+message by calling `ShowMessageBox` without awaiting it. Each error shows a new dialog, and dialogs
+stack. See [GUI state](gui-state.md).
 
 ### Pitfalls and future work
 

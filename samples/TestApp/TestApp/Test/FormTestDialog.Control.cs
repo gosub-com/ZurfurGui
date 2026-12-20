@@ -18,29 +18,38 @@ public partial class FormTestDialog
     {
         InitializeControl();
 
-        buttonOk.Click += (s, e) => _ = Show("Ok", a => a.ShowMessageBox("Just an Ok button."));
-        buttonCancel.Click += (s, e) => _ = Show("Cancel", a =>
+        buttonOk.Click = () => Show("Ok", a => a.ShowMessageBox("Just an Ok button."));
+        buttonCancel.Click = () => Show("Cancel", a =>
             a.ShowMessageBox("Just a Cancel button.", DialogButtons.Cancel));
-        buttonOkCancel.Click += (s, e) => _ = Show("Ok/Cancel", a =>
+        buttonOkCancel.Click = () => Show("Ok/Cancel", a =>
             a.ShowMessageBox("Ok or Cancel?", DialogButtons.OkCancel));
-        buttonYesNo.Click += (s, e) => _ = Show("Yes/No", a =>
+        buttonYesNo.Click = () => Show("Yes/No", a =>
             a.ShowMessageBox("Yes or No?", DialogButtons.YesNo));
-        buttonYesNoCancel.Click += (s, e) => _ = Show("Yes/No/Cancel", a =>
+        buttonYesNoCancel.Click = () => Show("Yes/No/Cancel", a =>
             a.ShowMessageBox("Save changes?\nYes, No, or Cancel.", DialogButtons.YesNoCancel));
-        buttonRetryIgnoreAbort.Click += (s, e) => _ = Show("Retry/Ignore/Abort", a =>
+        buttonRetryIgnoreAbort.Click = () => Show("Retry/Ignore/Abort", a =>
             a.ShowMessageBox("The operation failed.", DialogButtons.YesNoCancel,
                 yesText: "Retry", noText: "Ignore", cancelText: "Abort"));
-        buttonCustomTitle.Click += (s, e) => _ = Show("Custom Title", a =>
+        buttonCustomTitle.Click = () => Show("Custom Title", a =>
             a.ShowMessageBox("This message box has its own title.", title: "My Title"));
 
-        buttonStacked.Click += (s, e) => _ = ShowStacked();
-        buttonToken.Click += (s, e) => _ = ShowTokenCancelled();
-        buttonHidden.Click += (s, e) => _ = ShowThenChange("Set Invisible",
+        buttonStacked.Click = ShowStacked;
+        buttonToken.Click = ShowTokenCancelled;
+        buttonHidden.Click = () => ShowThenChange("Set Invisible",
             "Closes after 1 second when it is set invisible.", c => c.View.IsVisible = false);
-        buttonDetach.Click += (s, e) => _ = ShowThenChange("Detach",
+        buttonDetach.Click = () => ShowThenChange("Detach",
             "Closes after 1 second when it is detached.", c => c.View.RemoveFromParent());
 
-        buttonClearLog.Click += (s, e) => eventLogText.DataContext.Text = [];
+        buttonClearLog.ClickSync(() => eventLogText.DataContext.Text = []);
+        buttonThrowTestSync.ClickSync(() => throw new Exception("Exception escaped"));
+        buttonThrowTestAsync.Click = ButtonThrowTestAsync_Click;
+    }
+
+    // Throws after an asynchronous delay to test exceptions from an async button handler.
+    async Task ButtonThrowTestAsync_Click()
+    {
+        await Task.Delay(500);
+        throw new Exception("Exception escaped");
     }
 
     // Shows two dialogs in a row to check that they stack, and that each returns its own result

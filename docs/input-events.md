@@ -141,9 +141,9 @@ normal pointer-up event.
 Capture is contact-aware: use `e.Contact.Key` to identify the contact. Setting capture for a key that is
 not currently tracked throws; releasing an untracked key is a no-op. `ClearCaptures()` releases all
 contacts owned by that view. Capture is not a general-purpose way to make a button clickable. Buttons
-should normally use the higher-level `Click` event. Capture keeps low-level pointer events together for
-an interaction, but it does not by itself make a click valid when the pointer is released outside the
-original press target.
+should normally use the higher-level `Button.Click` handler. Capture keeps low-level pointer events
+together for an interaction, but it does not by itself make a click valid when the pointer is
+released outside the original press target.
 
 ### Clicks and gestures
 
@@ -163,6 +163,15 @@ child cannot scroll that way.
 
 Deltas use the browser's pixel-mode convention. One detent of a typical mouse wheel is 100 units
 (`WheelEvent.UnitsPerNotch`), positive `DeltaY` scrolls down, and positive `DeltaX` scrolls right.
+
+### Disabled views
+
+A view that is not `IsEffectivelyEnabled` (it or an ancestor is disabled, or a button command is
+running) is skipped when pointer events, gestures, and wheel events are delivered. Its raw pointer
+handlers are not called, its gesture recognizers do not take part in an interaction, and its
+`PointerWheel` handler is not called. Enabled ancestors still receive the input. Hover and pressed
+state, `PointerEntered`, `PointerExited`, and `PointerCaptureLost` are not affected. See
+[GUI state](gui-state.md).
 
 ### Timestamps
 

@@ -6,52 +6,53 @@
 
         // Windows, Panels, Cards, etc.
         color.surface.canvas: "#FAF2F5", // Main app window
-        color.surface.card: "#FCF8FA", // Panels, cards, etc. on top of main app window
-        color.surface.overlay: "#FEF9FB", // Windows and dialogs
-        color.surface.overlay.stroke: "#8B3058",
+        color.surface.card: "!isEnabled ? #F2F2F2; #FCF8FA", // Panels and cards
+        color.surface.overlay: "!isEnabled ? #F2F2F2; #FEF9FB", // Windows and dialogs
+        color.surface.overlay.stroke: "!isEnabled ? #A6A6A6; #8B3058",
         color.surface.overlay.scrim: "#00000050",
 
         // Window decorations
-        color.window.title.background: "#7A1035",
-        color.window.title.foreground: "White",
-        color.window.close: "isPointerOver ? Pink",
+        color.window.title.background: "!isEnabled ? #D0D0D0; #7A1035",
+        color.window.title.foreground: "!isEnabled ? #707070; White",
+        color.window.close: "!isEnabled ? #707070; isPointerOver ? Pink",
 
         // Text
-        color.text.primary: "Black",
-        color.text.on-primary: "#3D1020",
+        color.text.primary: "!isEnabled ? #808080; Black",
+        color.text.on-primary: "!isEnabled ? #808080; #3D1020",
 
         // Buttons, checkboxes, radio buttons, toggles, etc.
-        color.interactive.primary.stroke: "isPressed ? #7A1035; isPointerOver ? #B0304A; #C090A0",
-        color.interactive.primary.background: "isPressed ? #E8B8C8;  isPointerOver ? #F5E8EC; #F8D8E0",
+        color.interactive.primary.stroke: "!isEnabled ? #B8B8B8; isPressed ? #7A1035; isPointerOver ? #B0304A; #C090A0",
+        color.interactive.primary.background: "!isEnabled ? #E4E4E4; isPressed ? #E8B8C8;  isPointerOver ? #F5E8EC; #F8D8E0",
         // The box of a CheckBox.  The stroke and mark default to the interactive stroke and text colors.
-        color.checkbox.box.background: "isPressed ? #E8B8C8; isPointerOver ? #F5E8EC; #FFFFFF",
+        color.checkbox.box.background: "!isEnabled ? #EBEBEB; isPressed ? #E8B8C8; isPointerOver ? #F5E8EC; #FFFFFF",
 
         // Items in a listbox, combobox, etc.
-        color.interactive.item.background: "isPressed ? #E8B8C8;  isPointerOver ? #F5E8EC; #00000000",
+        color.interactive.item.background: "!isEnabled ? #00000000; isPressed ? #E8B8C8;  isPointerOver ? #F5E8EC; #00000000",
         // Items in a ListBox.  Selected rows use the pressed color.
-        color.listbox.item.background: "isPressed ? #E8B8C8; ListBoxRow.isSelected ? #E8B8C8; isPointerOver ? #F5E8EC; #00000000",
+        color.listbox.item.background: "!isEnabled ? #00000000; isPressed ? #E8B8C8; ListBoxRow.isSelected ? #E8B8C8; isPointerOver ? #F5E8EC; #00000000",
         // Rows in a TreeView, and the lines connecting them.  Selected rows use the pressed color.
-        color.treeview.row.background: "isPressed ? #E8B8C8; TreeNodeRow.isSelected ? #E8B8C8; isPointerOver ? #F5E8EC; #00000000",
+        color.treeview.row.background: "!isEnabled ? #00000000; isPressed ? #E8B8C8; TreeNodeRow.isSelected ? #E8B8C8; isPointerOver ? #F5E8EC; #00000000",
         color.treeview.line: "#909090",
 
         // Text box, etc.
-        color.input.background: "#FFFFFF",
-        color.input.stroke: "#8B3058",
+        color.input.background: "!isEnabled ? #EEEEEE; #FFFFFF",
+        color.input.stroke: "!isEnabled ? #C0C0C0; #8B3058",
 
         // ScrollBar
-        color.scrollbar.track.background: "isPressed ? #E0C0CCD0; isPointerOver ? #E5CAD4C4; ScrollBar.isExpanded ? #EAD4DCB8; #00000000",
-        color.scrollbar.thumb.background: "isPressed ? #9A5070; isPointerOver ? #A36480; ScrollBar.isExpanded ? #AD7890; #D0B8C080",
+        color.scrollbar.track.background: "!isEnabled ? #D8D8D8B8; isPressed ? #E0C0CCD0; isPointerOver ? #E5CAD4C4; ScrollBar.isExpanded ? #EAD4DCB8; #00000000",
+        color.scrollbar.thumb.background: "!isEnabled ? #A6A6A6; isPressed ? #9A5070; isPointerOver ? #A36480; ScrollBar.isExpanded ? #AD7890; #D0B8C080",
 
-        color.status.success.background: "#DFF6DD",
-        color.status.warning.background: "#FFF4CE",
-        color.status.danger.background: "#FDE7E9",
-        color.status.success.foreground: "#107C10",
-        color.status.warning.foreground: "#797775",
-        color.status.danger.foreground: "#A80000",
-        color.status.info.background: "#DCE0F8",
-        color.status.info.foreground: "#3840A0",
-        color.status.danger.stroke: "#A80000",
-        color.status.success.stroke: "#107C10",
-        color.status.warning.stroke: "#797775"
+        color.status.success.background: "!isEnabled ? #F5F5F5; #DFF6DD",
+        color.status.warning.background: "!isEnabled ? #F5F5F5; #FFF4CE",
+        color.status.danger.background: "!isEnabled ? #F5F5F5; #FDE7E9",
+        color.status.info.background: "!isEnabled ? #F5F5F5; #EBF3FC",
+        color.status.success.foreground: "!isEnabled ? #707070; #107C10",
+        color.status.warning.foreground: "!isEnabled ? #707070; #8A5100",
+        color.status.danger.foreground: "!isEnabled ? #707070; #A80000",
+        color.status.info.foreground: "!isEnabled ? #707070; #0F6CBD",
+        color.status.success.stroke: "!isEnabled ? #C7C7C7; #107C10",
+        color.status.warning.stroke: "!isEnabled ? #C7C7C7; #8A5100",
+        color.status.danger.stroke: "!isEnabled ? #C7C7C7; #A80000",
+        color.status.info.stroke: "!isEnabled ? #C7C7C7; #0F6CBD"
     }
 }

@@ -29,7 +29,7 @@ _worker = await Worker.CreateAsync("synth");
 _synth = await SynthesizerProxy.CreateAsync(_worker);
 
 // 2. In the click handler, OpenAsync must be called before the handler's first await.
-void ButtonStart_Click(object? sender, EventArgs e)
+void ButtonStart_Click()
 {
     var openTask = AudioDevice.OpenAsync(_worker, 48000, 256, 4);
     // ... await openTask later, and keep the device
@@ -127,9 +127,10 @@ On Windows the device asks for any number of frames, so the silent frames are ro
   stays running through it.
 - Because `OpenAsync` takes a `Worker`, the worker (and the synthesizer) must already exist when
   the click arrives. Create them earlier, for example when the form is created. Awaiting
-  `Worker.CreateAsync` inside the click handler uses up the gesture. The `Button` control has no
-  disabled state, so the click handler should ignore (and log) a click that arrives before they
-  are ready, as the sample does.
+  `Worker.CreateAsync` inside the click handler uses up the gesture. Disable the Start button until
+  they are ready (`IsEnabled` in `SetGuiState`), and have the click handler ignore (and log) an
+  early click anyway, as the sample does. `Button` runs the handler synchronously, so the handler
+  can call `OpenAsync` before its first `await`.
 - If the context isn't allowed to start, it is created suspended and nothing is heard. As a safety
   net the library resumes it at the next key press or pointer press anywhere on the page.
 - AudioWorklet is only available in a secure context: HTTPS, or `localhost`. On plain HTTP the
@@ -441,9 +442,9 @@ Files are as listed in Files above. The only additions are `AudioDevice.cs` inte
   it is wrong), so a wrong rate is rejected before any more work is done.
 - **A second open and a failed open.** The one device lock is taken before the factory runs and
   released if opening fails, so a failure doesn't leave the application unable to open a device.
-- **No disabled state on `Button`.** The plan said the form would disable Start while the device
-  is opening or open. The Button control can't be disabled, so the form ignores early clicks and
-  writes a line to the log instead.
+- **Disabled state on `Button`.** `Button` had no disabled state when audio was written, so the form
+  ignored early clicks and wrote a line to the log. The form now also disables Start in
+  `SetGuiState` while the device is opening or open, and keeps the check as a safety net.
 - **Tabs.** `audio.md` was first written with tabs in a code sample. They were replaced with
   spaces, as the repository requires.
 
@@ -454,7 +455,7 @@ Files are as listed in Files above. The only additions are `AudioDevice.cs` inte
 | NAudio `WaveOutEvent` | `WaveOut` from `NAudio.WinMM` 3.3.0 | NAudio 3 has no `WaveOutEvent` in the packages that were checked, and `WaveOut` is the equivalent |
 | About 100 ms latency, default buffers | `BufferMilliseconds` 50, `NumberOfBuffers` 2, which is also about 100 ms | `WaveOut` takes explicit sizes. Same latency as planned and not tuned |
 | `Read` zero fills as soon as the queue is empty | `Read` waits up to 20 ms (`WAIT_BUDGET_MS`) for the worker to refill, then zero fills | WinMM asks for a large chunk at once (about half the latency), far more than a small queue holds, so the device thread waits for the worker to return buffers before it plays silence |
-| Disable Start while open | Early clicks are ignored and logged | `Button` has no disabled state |
+| Disable Start while open | Early clicks are ignored and logged, and Start is now also disabled by `SetGuiState` | `Button` had no disabled state when this was written |
 | Sample rate checked after the first `await` | Checked right after the context is created | Reject early |
 | Worklet "never allocates" | Buffers and the queue don't allocate, but `postMessage` allocates small message objects | Can't be avoided with `MessagePort` |
 | `ArraySegment<float>`, pointer, or `float[]` return for the scratch array | `Span<byte>` as a `MemoryView` copy target | See Problems above |

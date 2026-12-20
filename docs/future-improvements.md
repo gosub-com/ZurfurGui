@@ -330,6 +330,30 @@ Other documents link here instead of describing them, so they do not become stal
 - **Workers.** Statics are shared on Windows but duplicated per browser worker, and cancellation
   only abandons the wait. The planned API cleanup, possible simplifications, and other deferred
   work are listed in [Workers](workers.md#future-improvements).
+- **`IsWindowActive` key name.** `Panel.zui` registers `$isWindowActive` with the key name
+  `$isWindowInactive`. It looks like a copy and paste error. Fix it later and check for anything that
+  depends on the old name.
+
+## Enable and disable follow-ups
+
+These items are deferred from the enable/disable work described in
+[GUI state](gui-state.md).
+
+- **Selection highlight in disabled lists and trees.** Rows are transparent when disabled, so the
+  selected row is not highlighted. Show the selection in a muted color instead.
+- **Button long click.** `Button` has no long click or long press command. When added, it should
+  use the `ClickRecognizer` long-click callback and timer, and run through the same async command
+  pipeline as `Click` so `IsExecuting` and the error dialog apply.
+- **Automatic `SetGuiState` invalidation.** `SetGuiState` runs once per frame after
+  `View.InvalidateGuiState()`, but the user must hook data changed events by hand. Invalidating
+  automatically (for example when any `DataContext` property in a form changes) was left out on
+  purpose, because high-rate properties would invalidate every frame. An opt-out per property
+  could make it practical.
+- **Misspelled `SetGuiState` detection.** A non-public `SetGuiState` silently falls back to the
+  no-op default and the control is never called. The generator already looks for the method, so it
+  could warn about it.
+- **Two shades of disabled gray.** One gray is used for both button text and form text. Separate
+  shades could be added if one color does not work well on every surface.
 
 # Cleanup
 
@@ -870,8 +894,9 @@ than extending recognizer constructors positionally.
 
 Difficulty: easy. Importance: medium.
 
-`Button.Click` uses `EventHandler?`, while `Scrim.Dismissed` uses `EventHandler<PointerEvent>`. The
-event signatures cannot carry additional event data later without a breaking change.
+`Button.Click` is now a `Func<Task>` property (see [GUI state](gui-state.md)) with no click
+details, while `Scrim.Dismissed` uses `EventHandler<PointerEvent>`. The signatures cannot carry
+additional event data later without a breaking change.
 
 Fix: decide whether consumers need click or dismissal details. If so, define dedicated event-args
 types now and use them consistently. Otherwise document the intentionally minimal event contract.

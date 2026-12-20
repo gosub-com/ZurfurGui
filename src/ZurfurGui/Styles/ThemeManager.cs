@@ -260,6 +260,9 @@ public static class ThemeManager
             case "isPressed":
                 conditionValue = view.GetProperty(Panel.IsPressed);
                 break;
+            case "isEnabled":
+                conditionValue = view.IsEffectivelyEnabled;
+                break;
             default:
                 if (PropertyKeys.GetInfo(conditionName) is not PropertyKey<bool> property
                     || !property.OwnerType.IsAssignableFrom(view.Controller.GetType()))

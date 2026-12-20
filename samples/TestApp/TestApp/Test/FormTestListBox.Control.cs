@@ -11,6 +11,7 @@ namespace TestApp.Test;
 public partial class FormTestListBox
 {
     int _nextNumber;
+    bool _listBoxEnabled = true;
 
     public FormTestListBox()
     {
@@ -29,13 +30,28 @@ public partial class FormTestListBox
         _listMultiple.SelectionChanged += (s, e) => ShowSelection(_listMultiple, _labelMultiple);
         _listBadge.SelectionChanged += (s, e) => ShowSelection(_listBadge, _labelBadge);
 
-        buttonAddStart.Click += ButtonAddStart_Click;
-        buttonAddEnd.Click += ButtonAddEnd_Click;
-        buttonDeleteSelected.Click += ButtonDeleteSelected_Click;
+        buttonAddStart.ClickSync(ButtonAddStart_Click);
+        buttonAddEnd.ClickSync(ButtonAddEnd_Click);
+        buttonDeleteSelected.ClickSync(ButtonDeleteSelected_Click);
+
+        _checkDisableList.DataContext.PropertyChanged += (s, e) =>
+        {
+            _listBoxEnabled = _checkDisableList.DataContext.IsChecked != true;
+            View.InvalidateGuiState();
+        };
+    }
+
+    // Sets the GUI state that depends on the form's data.
+    public void SetGuiState()
+    {
+        _listNone.View.IsEnabled = _listBoxEnabled;
+        _listSingle.View.IsEnabled = _listBoxEnabled;
+        _listMultiple.View.IsEnabled = _listBoxEnabled;
+        _listBadge.View.IsEnabled = _listBoxEnabled;
     }
 
     // Adds a new item at the start of every list box.
-    void ButtonAddStart_Click(object? sender, EventArgs e)
+    void ButtonAddStart_Click()
     {
         _listNone.DataContext.Items.Insert(0, NewTextItem());
         _listSingle.DataContext.Items.Insert(0, NewTextItem());
@@ -44,7 +60,7 @@ public partial class FormTestListBox
     }
 
     // Adds a new item at the end of every list box.
-    void ButtonAddEnd_Click(object? sender, EventArgs e)
+    void ButtonAddEnd_Click()
     {
         _listNone.DataContext.Items.Add(NewTextItem());
         _listSingle.DataContext.Items.Add(NewTextItem());
@@ -53,7 +69,7 @@ public partial class FormTestListBox
     }
 
     // Deletes the selected items from every list box.
-    void ButtonDeleteSelected_Click(object? sender, EventArgs e)
+    void ButtonDeleteSelected_Click()
     {
         DeleteSelected(_listNone);
         DeleteSelected(_listSingle);

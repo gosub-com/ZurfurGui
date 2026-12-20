@@ -12,7 +12,8 @@
                 { $name: "buttonAddChild", $controller: "Button", text: [ "Add child" ] },
                 { $name: "buttonRemove", $controller: "Button", text: [ "Remove selected" ] },
                 { $name: "buttonExpandAll", $controller: "Button", text: [ "Expand all" ] },
-                { $name: "buttonCollapseAll", $controller: "Button", text: [ "Collapse all" ] }
+                { $name: "buttonCollapseAll", $controller: "Button", text: [ "Collapse all" ] },
+                { $name: "_checkDisableTree", $controller: "CheckBox", text: "Disable Tree View" }
             ]
         },
         {

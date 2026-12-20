@@ -26,6 +26,7 @@ public enum ViewFlags : short
     Moved = 1 << 6,
     MovedChild = 1 << 7,
     ClientClipChanged = 1 << 8,
+    GuiState = 1 << 9,
 }
 
 /// <summary>
@@ -245,6 +246,59 @@ public sealed class View
         }
     }
 
+
+    /// <summary>
+    /// Alias for GetProperty(Panel.IsEnabled).  A disabled view and its descendants are
+    /// drawn disabled and ignore input.  See <see cref="IsEffectivelyEnabled"/>.
+    /// </summary>
+    public bool IsEnabled
+    {
+        get => GetProperty(Panel.IsEnabled);
+        set => SetProperty(Panel.IsEnabled, value);
+    }
+
+    /// <summary>
+    /// Alias for GetProperty(Panel.IsExecuting).  Set while an async command (e.g. a button
+    /// click) is running, which disables this view and its descendants.
+    /// </summary>
+    public bool IsExecuting
+    {
+        get => GetProperty(Panel.IsExecuting);
+        set => SetProperty(Panel.IsExecuting, value);
+    }
+
+    /// <summary>
+    /// Returns TRUE if this view and all views to the root are enabled and not executing.
+    /// </summary>
+    public bool IsEffectivelyEnabled
+    {
+        get
+        {
+            var view = this;
+            while (view != null)
+            {
+                if (!view.IsEnabled || view.IsExecuting)
+                    return false;
+                view = view.Parent;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Call when data that affects GUI state has changed.  Before the next frame is measured,
+    /// <see cref="Controllable.SetGuiState"/> is called once on the controller of this view and each
+    /// of its ancestors, children first.  Many calls in the same frame result in one
+    /// <c>SetGuiState</c> call.  A call made from inside <c>SetGuiState</c> schedules another
+    /// call on the next frame.  This is not called automatically (except when a view is attached
+    /// and when a button command starts and ends), so hook a data changed event, for example
+    /// <c>DataContext.PropertyChanged += (_, _) => View.InvalidateGuiState();</c>
+    /// UI thread only.
+    /// </summary>
+    public void InvalidateGuiState()
+    {
+        SetFlags(ViewFlags.GuiState);
+    }
 
     /// <summary>
     /// Get or set a list of active themes.  The theme is active for this and all child controls.
@@ -794,6 +848,8 @@ public sealed class View
     void SendAttachMessages(View view)
     {
         view.Controller.OnAttach();
+
+        view.InvalidateGuiState();
         foreach (var child in view.Children)
             SendAttachMessages(child);
     }

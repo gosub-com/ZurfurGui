@@ -95,6 +95,7 @@
             ]
         },
         {
+            $name: "panelSynthCalls",
             dock.align: "top",
             $layout: "Row",
             $margin: "top:8",
@@ -118,11 +119,23 @@
                     $name: "buttonClearMissed",
                     $controller: "Button",
                     text: "Clear Missed"
-                },
+                }
+            ]
+        },
+        {
+            dock.align: "top",
+            $layout: "Row",
+            $margin: "top:8",
+            $content: [
                 {
                     $name: "buttonClearLog",
                     $controller: "Button",
                     text: "Clear Log"
+                },
+                {
+                    $name: "checkDisableEventLog",
+                    $controller: "CheckBox",
+                    text: "Disable Event Log"
                 }
             ]
         },

@@ -31,39 +31,72 @@ public partial class FormTestWorker
     readonly CancellationTokenSource _memoryPollingCancellation = new();
     int _nextWorkerId;
     int _workerListVersion;
+    bool _eventLogEnabled = true;
 
     // Initializes the form and attaches the button handlers.
     public FormTestWorker()
     {
         InitializeControl();
 
-        buttonNewWorker.Click += ButtonNewWorker_Click;
-        buttonDeleteWorker.Click += ButtonDeleteWorker_Click;
-        buttonCreateObject.Click += ButtonCreateObject_Click;
-        buttonDeleteObject.Click += ButtonDeleteObject_Click;
+        buttonNewWorker.Click = ButtonNewWorker_Click;
+        buttonDeleteWorker.Click = ButtonDeleteWorker_Click;
+        buttonCreateObject.Click = ButtonCreateObject_Click;
+        buttonDeleteObject.Click = ButtonDeleteObject_Click;
         listWorkers.SelectionChanged += (s, e) => RefillObjects();
-        buttonClearLog.Click += (s, e) => eventLogText.DataContext.Text = [];
+        listObjects.SelectionChanged += (s, e) => View.InvalidateGuiState();
+        buttonClearLog.ClickSync(() => eventLogText.DataContext.Text = []);
 
-        buttonSpin1.Click += (s, e) => Call("Spin(1)", (t) => t.SpinAsync(1));
-        buttonSpin5.Click += (s, e) => Call("Spin(5)", (t) => t.SpinAsync(5));
-        buttonSpin10.Click += (s, e) => Call("Spin(10)", (t) => t.SpinAsync(10));
-        buttonYield1.Click += (s, e) => Call("Yield(1)", (t) => t.YieldAsync(1));
-        buttonYield5.Click += (s, e) => Call("Yield(5)", (t) => t.YieldAsync(5));
-        buttonYield10.Click += (s, e) => Call("Yield(10)", (t) => t.YieldAsync(10));
-        buttonDelay1.Click += (s, e) => Call("Delay(1)", (t) => t.DelayAsync(1));
-        buttonDelay5.Click += (s, e) => Call("Delay(5)", (t) => t.DelayAsync(5));
-        buttonDelay10.Click += (s, e) => Call("Delay(10)", (t) => t.DelayAsync(10));
-        buttonMultiArgTest.Click += (s, e) =>
+        buttonSpin1.Click = () => Call("Spin(1)", (t) => t.SpinAsync(1));
+        buttonSpin5.Click = () => Call("Spin(5)", (t) => t.SpinAsync(5));
+        buttonSpin10.Click = () => Call("Spin(10)", (t) => t.SpinAsync(10));
+        buttonYield1.Click = () => Call("Yield(1)", (t) => t.YieldAsync(1));
+        buttonYield5.Click = () => Call("Yield(5)", (t) => t.YieldAsync(5));
+        buttonYield10.Click = () => Call("Yield(10)", (t) => t.YieldAsync(10));
+        buttonDelay1.Click = () => Call("Delay(1)", (t) => t.DelayAsync(1));
+        buttonDelay5.Click = () => Call("Delay(5)", (t) => t.DelayAsync(5));
+        buttonDelay10.Click = () => Call("Delay(10)", (t) => t.DelayAsync(10));
+        buttonMultiArgTest.Click = () =>
             Call("MultiArgTest(hello, 3)", (t) => t.MultiArgTestAsync("hello", 3));
-        buttonThrowTest1.Click += (s, e) => Call("ThrowTest1()", (t) => t.ThrowTest1Async());
-        buttonThrowTest2.Click += (s, e) => Call("ThrowTest2()", (t) => t.ThrowTest2Async());
+        buttonThrowTest1.Click = () => Call("ThrowTest1()", (t) => t.ThrowTest1Async());
+        buttonThrowTest2.Click = () => Call("ThrowTest2()", (t) => t.ThrowTest2Async());
 
-        ButtonNewWorker_Click(null, EventArgs.Empty);
+        buttonSlowCommand.Click = ButtonSlowCommand_Click;
+        checkDisableEventLog.DataContext.PropertyChanged += (s, e) =>
+        {
+            _eventLogEnabled = checkDisableEventLog.DataContext.IsChecked != true;
+            View.InvalidateGuiState();
+        };
+
+        _ = ButtonNewWorker_Click();
         _ = PollWorkerMemoryAsync(_memoryPollingCancellation.Token);
     }
 
+    // Sets the GUI state that depends on the form's data: which buttons and panels are enabled.
+    public void SetGuiState()
+    {
+        var hasWorker = SelectedWorker() != null;
+        var hasObject = SelectedObject() != null;
+
+        buttonDeleteWorker.View.IsEnabled = hasWorker;
+        buttonCreateObject.View.IsEnabled = hasWorker;
+        buttonDeleteObject.View.IsEnabled = hasObject;
+        panelObjectCalls.View.IsEnabled = hasObject;
+        buttonMultiArgTest.View.IsEnabled = hasObject;
+        buttonThrowTest1.View.IsEnabled = hasObject;
+        buttonThrowTest2.View.IsEnabled = hasObject;
+        eventLog.View.IsEnabled = _eventLogEnabled;
+    }
+
+    // A slow command, to see that the button is disabled while it runs.
+    async Task ButtonSlowCommand_Click()
+    {
+        AddLog("Slow command started");
+        await Task.Delay(3000);
+        AddLog("Slow command finished");
+    }
+
     // Creates a new worker and selects it in the worker list.
-    async void ButtonNewWorker_Click(object? sender, EventArgs e)
+    async Task ButtonNewWorker_Click()
     {
         var name = $"worker{++_nextWorkerId}";
         AddLog($"Creating {name}...");
@@ -77,6 +110,7 @@ public partial class FormTestWorker
             });
             _workerListVersion++;
             listWorkers.Select(_workers.Count - 1);
+            View.InvalidateGuiState();
             AddLog($"Created {name}");
         }
         catch (Exception ex)
@@ -86,7 +120,7 @@ public partial class FormTestWorker
     }
 
     // Removes and disposes the selected worker, selecting its next neighbor when available.
-    async void ButtonDeleteWorker_Click(object? sender, EventArgs e)
+    async Task ButtonDeleteWorker_Click()
     {
         var selectedIndex = listWorkers.SelectedIndex;
         if (selectedIndex == null)
@@ -103,6 +137,7 @@ public partial class FormTestWorker
         _workerListVersion++;
         if (_workers.Count > 0)
             listWorkers.Select(nextIndex);
+        View.InvalidateGuiState();
 
         AddLog($"Deleting {worker.Name}...");
         try
@@ -117,7 +152,7 @@ public partial class FormTestWorker
     }
 
     // Creates a remote object in the selected worker, adds it to the object list and selects it.
-    async void ButtonCreateObject_Click(object? sender, EventArgs e)
+    async Task ButtonCreateObject_Click()
     {
         var item = SelectedWorker();
         if (item == null)
@@ -138,6 +173,7 @@ public partial class FormTestWorker
                 AddObjectItem(proxy);
                 listObjects.Select(item.Objects.Count - 1);
             }
+            View.InvalidateGuiState();
         }
         catch (Exception ex)
         {
@@ -147,7 +183,7 @@ public partial class FormTestWorker
 
     // Removes the selected remote object from the list, then deletes it in the worker.  Calls
     // that are still pending on it are cancelled at once.
-    async void ButtonDeleteObject_Click(object? sender, EventArgs e)
+    async Task ButtonDeleteObject_Click()
     {
         var item = SelectedWorker();
         var selectedIndex = listObjects.SelectedIndex;
@@ -163,6 +199,7 @@ public partial class FormTestWorker
         item.Objects.RemoveAt(index);
         RefillObjects();
         listObjects.SelectNearest(index);
+        View.InvalidateGuiState();
 
         AddLog($"Deleting {name}...");
         try
@@ -177,7 +214,7 @@ public partial class FormTestWorker
     }
 
     // Calls a method of the selected remote object and logs the call and the result.
-    async void Call(string function, Func<WorkerTestProxy, Task<string>> call)
+    async Task Call(string function, Func<WorkerTestProxy, Task<string>> call)
     {
         var item = SelectedWorker();
         var selectedIndex = listObjects.SelectedIndex;
@@ -214,16 +251,27 @@ public partial class FormTestWorker
         return index != null && index.Value < _workers.Count ? _workers[index.Value] : null;
     }
 
+    // The remote object selected in the object list, or null
+    WorkerTestProxy? SelectedObject()
+    {
+        var item = SelectedWorker();
+        var index = listObjects.SelectedIndex;
+        return item != null && index != null && index.Value < item.Objects.Count
+            ? item.Objects[index.Value] : null;
+    }
+
     // Shows the objects of the selected worker in the object list
     void RefillObjects()
     {
         listObjects.DataContext.Items.Clear();
         var item = SelectedWorker();
-        if (item == null)
-            return;
-        foreach (var proxy in item.Objects)
-            AddObjectItem(proxy);
-        listObjects.SelectNearest(item.Objects.Count - 1);
+        if (item != null)
+        {
+            foreach (var proxy in item.Objects)
+                AddObjectItem(proxy);
+            listObjects.SelectNearest(item.Objects.Count - 1);
+        }
+        View.InvalidateGuiState();
     }
 
     // Adds one remote object to the object list

@@ -12,6 +12,7 @@ namespace TestApp.Test;
 public partial class FormTestTreeView
 {
     int _nextNumber;
+    bool _treeViewEnabled = true;
 
     /// <summary>
     /// Creates the form and fills both trees with sample nodes.
@@ -44,14 +45,27 @@ public partial class FormTestTreeView
         _treeBadge.SelectionChanged += (s, e) =>
             ShowSelection(_treeBadge.SelectedNodes.Select(n => n.Text), _labelBadge);
 
-        buttonAddChild.Click += ButtonAddChild_Click;
-        buttonRemove.Click += ButtonRemove_Click;
-        buttonExpandAll.Click += (s, e) => SetExpanded(true);
-        buttonCollapseAll.Click += (s, e) => SetExpanded(false);
+        buttonAddChild.ClickSync(ButtonAddChild_Click);
+        buttonRemove.ClickSync(ButtonRemove_Click);
+        buttonExpandAll.ClickSync(() => SetExpanded(true));
+        buttonCollapseAll.ClickSync(() => SetExpanded(false));
+
+        _checkDisableTree.DataContext.PropertyChanged += (s, e) =>
+        {
+            _treeViewEnabled = _checkDisableTree.DataContext.IsChecked != true;
+            View.InvalidateGuiState();
+        };
+    }
+
+    // Sets the GUI state that depends on the form's data.
+    public void SetGuiState()
+    {
+        _treeText.View.IsEnabled = _treeViewEnabled;
+        _treeBadge.View.IsEnabled = _treeViewEnabled;
     }
 
     // Adds a child to the first selected node of each tree, or a root node if nothing is selected.
-    void ButtonAddChild_Click(object? sender, EventArgs e)
+    void ButtonAddChild_Click()
     {
         var text = _treeText.SelectedNodes.FirstOrDefault();
         if (text != null)
@@ -73,7 +87,7 @@ public partial class FormTestTreeView
     }
 
     // Removes the selected nodes of each tree.
-    void ButtonRemove_Click(object? sender, EventArgs e)
+    void ButtonRemove_Click()
     {
         foreach (var node in _treeText.SelectedNodes.ToList())
             Remove(_treeText.DataContext.Items, node);

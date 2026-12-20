@@ -38,4 +38,28 @@ public interface Controllable
     /// </summary>
     void OnDetach() { }
 
+    /// <summary>
+    /// The one place where a form or control should set all of its GUI state that is derived from data:
+    /// <c>IsEnabled</c>, button text, visibility and so on.  For example:
+    /// <c>saveButton.View.IsEnabled = _allowedToSave; runStopButton.Text = _isRunning ? "Stop" : "Start";</c>
+    /// <para>
+    /// It should be cheap and idempotent: only set GUI state from the current data, and do not start
+    /// operations.
+    /// </para>
+    /// <para>
+    /// It is called once when the view is attached, and once per frame (before layout) after
+    /// <see cref="View.InvalidateGuiState"/> is called on the view or on one of its descendants.
+    /// This is opt-in: nothing watches the data, so call <c>View.InvalidateGuiState()</c> whenever the
+    /// data changes, usually by hooking a data changed event, for example:
+    /// <c>DataContext.PropertyChanged += (_, _) => View.InvalidateGuiState();</c>
+    /// <see cref="Controls.Button"/> also invalidates before and after a click command.
+    /// </para>
+    /// <para>
+    /// An implementation must be <c>public</c> in the <c>.Control.cs</c> partial class, like
+    /// <see cref="OnDetach"/>.  A non-public method silently falls back to this no-op default,
+    /// and the control is never called.
+    /// </para>
+    /// </summary>
+    void SetGuiState() { }
+
 }

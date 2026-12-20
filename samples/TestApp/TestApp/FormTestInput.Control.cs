@@ -24,8 +24,8 @@ public partial class FormTestInput
                 e.Handled = true;
             }));
 
-        buttonClearLog.Click += ButtonClearLog_Click;
-        buttonSurface.Click += (s, e) => AddLog("***surface button click");
+        buttonClearLog.ClickSync(ButtonClearLog_Click);
+        buttonSurface.ClickSync(() => AddLog("***surface button click"));
 
         inputSurface.View.AddEvent(Panel.PreviewPointerDown, (s, e) => Observe("preview", e));
         inputSurface.View.AddEvent(Panel.PreviewPointerMove, (s, e) => Observe("preview", e));
@@ -53,7 +53,7 @@ public partial class FormTestInput
     }
 
     // Clears the event log when the clear button is clicked.
-    void ButtonClearLog_Click(object? sender, EventArgs e)
+    void ButtonClearLog_Click()
     {
         eventLogText.DataContext.Text = new TextLines("No events yet.");
     }

@@ -23,6 +23,11 @@
                     $name: "buttonDeleteSelected",
                     $controller: "Button",
                     text: [ "Delete selected" ]
+                },
+                {
+                    $name: "_checkDisableList",
+                    $controller: "CheckBox",
+                    text: "Disable List Box"
                 }
             ]
         },

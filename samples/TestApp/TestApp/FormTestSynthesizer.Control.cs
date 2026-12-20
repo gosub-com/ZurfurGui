@@ -29,26 +29,46 @@ public partial class FormTestSynthesizer
     AudioDevice? _audioDevice;
     bool _opening;
     bool _detached;
+    bool _eventLogEnabled = true;
 
     // Initializes the form, attaches the handlers, and creates the worker and synthesizer.
     public FormTestSynthesizer()
     {
         InitializeControl();
 
-        buttonStartAudio.Click += ButtonStartAudio_Click;
-        buttonStopAudio.Click += ButtonStopAudio_Click;
-        buttonStartBeep.Click += (s, e) => Call("StartBeep", (t) => t.StartBeepAsync());
-        buttonStopBeep.Click += (s, e) => Call("StopBeep", (t) => t.StopBeepAsync());
-        buttonSpin.Click += (s, e) => CallResult("Spin(1000)", (t) => t.SpinAsync(1000));
-        buttonYield.Click += (s, e) => CallResult("Yield(1000)", (t) => t.YieldAsync(1000));
-        buttonDelay.Click += (s, e) => CallResult("Delay(1000)", (t) => t.DelayAsync(1000));
-        buttonClearMissed.Click += (s, e) => Call("ClearMissed", (t) => t.ClearMissedAsync());
-        buttonClearLog.Click += (s, e) => eventLogText.DataContext.Text = [];
+        buttonStartAudio.Click = ButtonStartAudio_Click;
+        buttonStopAudio.Click = ButtonStopAudio_Click;
+        buttonStartBeep.Click = () => Call("StartBeep", (t) => t.StartBeepAsync());
+        buttonStopBeep.Click = () => Call("StopBeep", (t) => t.StopBeepAsync());
+        buttonSpin.Click = () => CallResult("Spin(1000)", (t) => t.SpinAsync(1000));
+        buttonYield.Click = () => CallResult("Yield(1000)", (t) => t.YieldAsync(1000));
+        buttonDelay.Click = () => CallResult("Delay(1000)", (t) => t.DelayAsync(1000));
+        buttonClearMissed.Click = () => Call("ClearMissed", (t) => t.ClearMissedAsync());
+        buttonClearLog.ClickSync(() => eventLogText.DataContext.Text = []);
+        checkDisableEventLog.DataContext.PropertyChanged += (s, e) =>
+        {
+            _eventLogEnabled = checkDisableEventLog.DataContext.IsChecked != true;
+            View.InvalidateGuiState();
+        };
         comboBufferLength.DataContext.PropertyChanged += Combo_PropertyChanged;
         comboQueueSize.DataContext.PropertyChanged += Combo_PropertyChanged;
 
         _ = CreateWorkerAsync();
         _ = PollAsync(_pollingCancellation.Token);
+    }
+
+    // Sets the GUI state that depends on the form's data: which buttons and panels are enabled.
+    public void SetGuiState()
+    {
+        var isReady = _worker != null && _synthesizer != null;
+        var isDeviceOpen = _audioDevice != null;
+
+        buttonStartAudio.View.IsEnabled = isReady && !isDeviceOpen && !_opening;
+        buttonStopAudio.View.IsEnabled = isDeviceOpen;
+        buttonStartBeep.View.IsEnabled = isDeviceOpen;
+        buttonStopBeep.View.IsEnabled = isDeviceOpen;
+        panelSynthCalls.View.IsEnabled = _synthesizer != null;
+        eventLog.View.IsEnabled = _eventLogEnabled;
     }
 
     // Creates the worker and synthesizer.  The Start Audio Device click handler needs them
@@ -67,6 +87,7 @@ public partial class FormTestSynthesizer
             }
             _worker = worker;
             _synthesizer = synthesizer;
+            View.InvalidateGuiState();
             AddLog("Worker and synthesizer are ready");
         }
         catch (Exception ex)
@@ -77,17 +98,17 @@ public partial class FormTestSynthesizer
 
     // Opens the audio device.  The call to OpenAsync must stay the first thing that happens in
     // this handler (no await before it), so a browser sees it as part of the user gesture.
-    void ButtonStartAudio_Click(object? sender, EventArgs e)
+    Task ButtonStartAudio_Click()
     {
         if (_worker == null || _synthesizer == null)
         {
             AddLog("The worker is not ready yet");
-            return;
+            return Task.CompletedTask;
         }
         if (_audioDevice != null || _opening)
         {
             AddLog("The audio device is already open");
-            return;
+            return Task.CompletedTask;
         }
 
         var bufferLength = SelectedBufferLength();
@@ -100,12 +121,13 @@ public partial class FormTestSynthesizer
         catch (Exception ex)
         {
             AddLog($"Open audio failed: {ex.GetType().Name}: {ex.Message}");
-            return;
+            return Task.CompletedTask;
         }
 
         _opening = true;
+        View.InvalidateGuiState();
         AddLog($"Opening audio device (buffer length {bufferLength}, queue size {queueSize})...");
-        _ = FinishOpenAsync(openTask);
+        return FinishOpenAsync(openTask);
     }
 
     // Waits for the device to open and keeps it
@@ -120,6 +142,7 @@ public partial class FormTestSynthesizer
                 return;
             }
             _audioDevice = device;
+            View.InvalidateGuiState();
             AddLog("Audio device is open");
         }
         catch (Exception ex)
@@ -129,11 +152,12 @@ public partial class FormTestSynthesizer
         finally
         {
             _opening = false;
+            View.InvalidateGuiState();
         }
     }
 
     // Fades the beep out, waits for the fade to be played, then closes the device.
-    async void ButtonStopAudio_Click(object? sender, EventArgs e)
+    async Task ButtonStopAudio_Click()
     {
         var device = _audioDevice;
         if (device == null)
@@ -143,6 +167,7 @@ public partial class FormTestSynthesizer
         }
 
         _audioDevice = null;
+        View.InvalidateGuiState();
         AddLog("Closing audio device...");
         try
         {
@@ -161,7 +186,7 @@ public partial class FormTestSynthesizer
     }
 
     // Calls a method of the synthesizer and logs the call and the result
-    async void Call(string function, Func<SynthesizerProxy, Task> call)
+    async Task Call(string function, Func<SynthesizerProxy, Task> call)
     {
         var synthesizer = _synthesizer;
         if (synthesizer == null)
@@ -184,7 +209,7 @@ public partial class FormTestSynthesizer
     }
 
     // Calls a synthesizer method that returns its counter and elapsed time.
-    async void CallResult(string function, Func<SynthesizerProxy, Task<string>> call)
+    async Task CallResult(string function, Func<SynthesizerProxy, Task<string>> call)
     {
         var synthesizer = _synthesizer;
         if (synthesizer == null)
