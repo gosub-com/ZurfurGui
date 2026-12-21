@@ -79,6 +79,7 @@ public partial class AppWindow : Controllable, Renderable
     {
         InitializeControl();
         View.Render = this;
+        DataContext.PropertyChanged += OnAppWindowDataChanged;
     }
 
 
@@ -139,6 +140,27 @@ public partial class AppWindow : Controllable, Renderable
     internal void SetAppWindowGlobals(Renderer renderer)
     {
         Renderer = renderer;
+    }
+
+    // Re-wrap all wrapping text when the break character sets change.
+    void OnAppWindowDataChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppWindowData.WrapBreakBefore)
+            || e.PropertyName == nameof(AppWindowData.WrapBreakAfter))
+        {
+            InvalidateWrappedText(View);
+        }
+    }
+
+    // Invalidate the measure of every TextView below the view that has a wrap mode.  Measure
+    // invalidation does not propagate down, so the tree has to be walked.
+    static void InvalidateWrappedText(View view)
+    {
+        if (view.Controller is TextView { Properties.Mode: not TextMode.None })
+            view.InvalidateMeasure();
+
+        foreach (var child in view.Children)
+            InvalidateWrappedText(child);
     }
 
     bool Renderable.IsHit(View view, HitTestContext context)

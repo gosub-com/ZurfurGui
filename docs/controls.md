@@ -106,6 +106,35 @@ properties to control its appearance and position.
 }
 ```
 
+`TextView.mode` selects how lines are laid out:
+
+| Mode | Behavior |
+|------|----------|
+| `None` | Each text line is drawn on one line and is never wrapped (default). |
+| `Word` | Lines wider than the available width are wrapped at break opportunities. |
+
+```
+{
+    $controller: "TextView",
+    mode: "word",
+    text: "A long paragraph that wraps to the available width."
+}
+```
+
+Wrapping needs a bounded width (it does nothing in a horizontally scrolling `ScrollViewer`).
+
+Text always wraps after spaces. The other break characters are application-wide `AppWindow` data
+properties. A line may break before a character in `WrapBreakBefore` (default `([{`) and after a
+character in `WrapBreakAfter` (default `-/\?&.`). Set them from code through the data context, and
+every wrapping `TextView` is wrapped again:
+
+```csharp
+appWindow.DataContext.WrapBreakAfter = "-/";
+appWindow.DataContext.WrapBreakBefore = "(";
+```
+
+See [Word wrap](word-wrap.md) for the rules, known gaps, and how it works.
+
 ### Button
 
 `Button` displays a clickable button. Set its `text` property in ZUI. Give it a `$name` when application
@@ -239,3 +268,4 @@ For population, selection, and custom item renderers, see [ComboBox](combo-box.m
 
 `TreeView<Item>` displays a vertically scrolling tree with optional single or multiple selection.
 For item types, selection APIs, runtime collection updates, and custom items, see [ListBox](list-box.md).
+

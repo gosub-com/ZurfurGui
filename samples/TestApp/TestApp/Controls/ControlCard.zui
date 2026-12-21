@@ -20,17 +20,20 @@
         {
             $controller: "TextView",
             $name: "_title",
+            mode: "word",
             text: "Default control card title",
             font: "size:24"
         },
         {
             $controller: "TextView",
             $name: "_description",
+            mode: "word",
             text: "Defaut control card description. "
         },
         {
             $controller: "TextView",
             $name: "_byline",
+            mode: "word",
             text: "Default control card byline",
             font: "size:12"
         }

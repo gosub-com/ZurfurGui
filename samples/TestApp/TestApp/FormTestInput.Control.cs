@@ -25,6 +25,7 @@ public partial class FormTestInput
             }));
 
         buttonClearLog.ClickSync(ButtonClearLog_Click);
+        checkWordWrap.DataContext.PropertyChanged += (s, e) => View.InvalidateGuiState();
         buttonSurface.ClickSync(() => AddLog("***surface button click"));
 
         inputSurface.View.AddEvent(Panel.PreviewPointerDown, (s, e) => Observe("preview", e));
@@ -38,6 +39,7 @@ public partial class FormTestInput
         inputSurface.View.AddEvent(Panel.PointerCaptureLost, OnPointerCaptureLost);
 
         UpdateState("Waiting for pointer input...");
+        SetGuiState();
     }
 
     // Logs a pointer enter with its per-contact data.
@@ -50,6 +52,16 @@ public partial class FormTestInput
     void OnPointerExited(object? sender, PointerEvent e)
     {
         Observe("exited", e);
+    }
+
+    /// <summary>
+    /// Sets the GUI state that depends on the form's data.
+    /// </summary>
+    public void SetGuiState()
+    {
+        var wrap = checkWordWrap.DataContext.IsChecked == true;
+        eventLogText.Properties.Mode = wrap ? TextMode.Word : TextMode.None;
+        eventLog.DataContext.ScrollMode = wrap ? ScrollMode.Vertical : ScrollMode.Both;
     }
 
     // Clears the event log when the clear button is clicked.

@@ -24,6 +24,7 @@
                     $content: [
                         {
                             $controller: "TextView",
+                            mode: "word",
                             text: "Status colors"
                         },
                         {
@@ -33,6 +34,7 @@
                             $backgroundColor: "${color.status.success.background}",
                             $padding: "${spacing.small}",
                             TextView.color: "${color.status.success.foreground}",
+                            mode: "word",
                             text: "Success"
                         },
                         {
@@ -42,6 +44,7 @@
                             $backgroundColor: "${color.status.warning.background}",
                             $padding: "${spacing.small}",
                             TextView.color: "${color.status.warning.foreground}",
+                            mode: "word",
                             text: "Warning"
                         },
                         {
@@ -51,6 +54,7 @@
                             $backgroundColor: "${color.status.danger.background}",
                             $padding: "${spacing.small}",
                             TextView.color: "${color.status.danger.foreground}",
+                            mode: "word",
                             text: "Danger"
                         },
                         {
@@ -60,6 +64,7 @@
                             $backgroundColor: "${color.status.info.background}",
                             $padding: "${spacing.small}",
                             TextView.color: "${color.status.info.foreground}",
+                            mode: "word",
                             text: "Info"
                         }
                     ]

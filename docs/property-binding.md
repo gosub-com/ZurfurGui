@@ -70,9 +70,11 @@ view-facing property keys.
 
 The generator emits a concrete data class implementing `INotifyPropertyChanged`, a strongly typed
 `DataContext` property when bindings exist, and `PropertyKey`s for view-facing bindings. Controllers
-expose view-facing values through a generated `Properties` accessor. There are no generated
-`I<ViewName>Data` contracts; extend a generated data class with a matching `<ViewName>.Data.cs` partial
-class in the same namespace.
+expose view-facing values through a generated `Properties` accessor. The accessor is a small struct
+stored in a controller field and `Properties` returns it by `ref`, so `control.Properties.Mode = x`
+compiles (a struct returned by value is a temporary, and C# rejects setters on it with CS1612) and
+allocates nothing. There are no generated `I<ViewName>Data` contracts; extend a generated data
+class with a matching `<ViewName>.Data.cs` partial class in the same namespace.
 
 The generator normalizes simple aliases such as `Int`, `Bool`, `Double`, and `String` to their C#
 equivalents. Property names are camelCase in ZUI and become PascalCase C# properties.

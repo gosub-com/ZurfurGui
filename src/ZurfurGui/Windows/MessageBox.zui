@@ -43,6 +43,8 @@
             $name: "messageText",
             $controller: "TextView",
             $align: "horizontal:center,vertical:center",
+            $sizeMax: "width:400",
+            mode: "word",
             text: []
         }
     ]

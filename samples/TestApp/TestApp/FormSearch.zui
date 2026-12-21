@@ -21,6 +21,8 @@
                 {
                     $controller: "TextView",
                     text: "Search Form:",
+                    mode: "word",
+                    text: "Search Form:",
                     dock.align: "left"
                 }
             ]
@@ -47,12 +49,14 @@
             $content: [
                 {
                     $controller: "TextView",
+                    mode: "word",
                     text: "Matches (#)",
                     $sizeRequest: "width:120",
                     dock.align: "right"
                 },
                 {
                     $controller: "TextView",
+                    mode: "word",
                     text: "Replace with:"
                 }
             ]

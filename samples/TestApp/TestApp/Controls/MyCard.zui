@@ -26,6 +26,7 @@
         {
             $controller: "TextView",
             $name: "_bigTitle",
+            mode: "word",
             text: "Default MyCard Title",
             font: "size:24"
         },

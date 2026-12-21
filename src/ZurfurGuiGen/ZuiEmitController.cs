@@ -73,7 +73,11 @@ internal static class ZuiEmitController
         // Add class variables
         sb.AppendIndentedLine(1, "public global::ZurfurGui.Base.View View { get; private set; } = null!; // Set by InitializeControl");
         if (allBindings.Any(b => b.BindType.HasPropertyKey()))
-            sb.AppendIndentedLine(1, "public PropertiesAccessor Properties => new(View);");
+        {
+            // Returned by ref so assignments like Properties.Mode = x work (no temporary, no garbage)
+            sb.AppendIndentedLine(1, "PropertiesAccessor _properties; // Set by InitializeControl");
+            sb.AppendIndentedLine(1, "public ref PropertiesAccessor Properties => ref _properties;");
+        }
         if (data.TypeParam != "")
             // For generic controls, TypeName is the open base name (e.g. "ComboBox").
             // Closed forms (e.g. "ComboBox<ComboBoxItemTextData>") are registered separately in ZurfurMain.g.cs.
@@ -150,6 +154,8 @@ internal static class ZuiEmitController
         sb.AppendIndentedLine(1, "void InitializeControl()");
         sb.AppendIndentedLine(1, "{");
         sb.AppendIndentedLine(2, "View = new(this);");
+        if (allBindings.Any(b => b.BindType.HasPropertyKey()))
+            sb.AppendIndentedLine(2, "_properties = new(View);");
         sb.AppendIndentedLine(2, "global::ZurfurGui.Generated.ZuiRuntime.Load(this, _zuiJsonContent);");
         sb.Append("\r\n");
 

@@ -71,7 +71,9 @@ public partial class FormTestWorker
         _ = PollWorkerMemoryAsync(_memoryPollingCancellation.Token);
     }
 
-    // Sets the GUI state that depends on the form's data: which buttons and panels are enabled.
+    /// <summary>
+    /// Sets the GUI state that depends on the form's data.
+    /// </summary>
     public void SetGuiState()
     {
         var hasWorker = SelectedWorker() != null;

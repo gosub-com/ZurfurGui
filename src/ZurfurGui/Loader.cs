@@ -32,6 +32,7 @@ namespace ZurfurGui;
 [JsonSerializable(typeof(DockEnum))]
 [JsonSerializable(typeof(Color))]
 [JsonSerializable(typeof(Orientation))]
+[JsonSerializable(typeof(TextMode))]
 internal partial class ZurfurJsonContext : JsonSerializerContext { }
 
 

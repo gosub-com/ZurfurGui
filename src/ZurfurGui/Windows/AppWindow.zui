@@ -38,6 +38,20 @@
 			bind: "styledData",
 			default: "new TextLines(\"Message\")"
 		},
+		// Characters that text may break before when a TextView wraps (see TextView.mode).  They are
+		// ignored when first on a line or after a space or another such character.
+		wrapBreakBefore: {
+			type: "string",
+			bind: "data",
+			default: "\"([{\""
+		},
+		// Characters that text may break after when a TextView wraps (see TextView.mode).  They are
+		// ignored when first on a line, after a space, or before a space or another such character.
+		wrapBreakAfter: {
+			type: "string",
+			bind: "data",
+			default: "\"-/\\\\?&.\""
+		},
 		// This is a styled test
 		styledTest: {
 			type: "double",

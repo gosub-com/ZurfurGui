@@ -8,6 +8,12 @@
             flags: "render,measure",
             bind: "data"
         },
+        mode: {
+            type: "TextMode",
+            flags: "render,measure",
+            bind: "property",
+            default: "TextMode.None"
+        },
         font: {
             type: "?FontProp",
             flags: "render,measure",

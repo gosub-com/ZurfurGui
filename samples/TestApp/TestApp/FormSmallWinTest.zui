@@ -24,67 +24,80 @@
                     $name: "textVisibilityTest",
                     $controller: "TextView",
                     $align: "vertical:center",
+                    mode: "word",
                     text: "Visible"
                 }
             ]
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "TC",
             $align: "vertical:top,horizontal:center"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "TS",
             $align: "vertical:top,horizontal:stretch"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "TR",
             $align: "vertical:top,horizontal:right"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "TL",
             $align: "vertical:top,horizontal:left"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "Middle",
             $align: "vertical:center,horizontal:center"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "CS",
             $align: "vertical:center,horizontal:stretch"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "CR",
             $align: "vertical:center,horizontal:right"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "CL",
             $align: "vertical:center,horizontal:left"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "BC",
             $align: "vertical:bottom,horizontal:center"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "BS",
             $align: "vertical:bottom,horizontal:stretch"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "BR",
             $align: "vertical:bottom,horizontal:right"
         },
         {
             $controller: "TextView",
+            mode: "word",
             text: "BL",
             $align: "vertical:bottom,horizontal:left"
         }

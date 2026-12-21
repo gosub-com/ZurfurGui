@@ -72,6 +72,11 @@
                     $name: "buttonClearLog",
                     $controller: "Button",
                     text: "Clear Log"
+                },
+                {
+                    $name: "checkWordWrap",
+                    $controller: "CheckBox",
+                    text: "Word Wrap"
                 }
             ]
         },

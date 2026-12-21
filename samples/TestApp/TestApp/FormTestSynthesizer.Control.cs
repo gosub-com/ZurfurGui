@@ -2,6 +2,7 @@ using System.Diagnostics;
 
 using ZurfurGui.Audio;
 using ZurfurGui.Base;
+using ZurfurGui.Controls;
 using ZurfurGui.Workers;
 
 namespace TestApp;
@@ -57,7 +58,9 @@ public partial class FormTestSynthesizer
         _ = PollAsync(_pollingCancellation.Token);
     }
 
-    // Sets the GUI state that depends on the form's data: which buttons and panels are enabled.
+    /// <summary>
+    /// Sets the GUI state that depends on the form's data.
+    /// </summary>
     public void SetGuiState()
     {
         var isReady = _worker != null && _synthesizer != null;
